@@ -165,7 +165,8 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule()});
   setInterval(()=>{if(!document.hidden&&!state.busy&&!state.conflict&&state.user)sync()},45000);
   buttons();
-  const cfg=load(CFG);
+  const DEFAULT_CONFIG={"apiKey":"AIzaSyA7QVC9ekfYvRcl9NsmRopIqAzqnjLzUNU","authDomain":"pokerogue-challenge-hub.firebaseapp.com","projectId":"pokerogue-challenge-hub","storageBucket":"pokerogue-challenge-hub.firebasestorage.app","messagingSenderId":"19824321390","appId":"1:19824321390:web:6f0c3bdb2e911a1190d77f"};
+  const cfg=load(CFG)||DEFAULT_CONFIG;
   if(cfg){$('syncConfig').value=JSON.stringify(cfg,null,2);connect(configFrom(JSON.stringify(cfg))).catch(e=>say('Firebase 연결 실패: '+(e.code||e.message)))}
   else say('Firebase 프로젝트 설정 후 Google 로그인으로 동기화를 시작하세요.');
 })();
