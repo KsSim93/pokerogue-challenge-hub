@@ -8,7 +8,7 @@
   const flag=(v,yes='해금',no='미해금')=>v===null?'미확인':v?yes:no;
   const names=['노력','외로움','용감','고집','개구쟁이','대담','온순','무사태평','장난꾸러기','촐랑','겁쟁이','성급','성실','명랑','천진난만','조심','의젓','냉정','수줍음','덜렁','차분','얌전','건방','신중','변덕'];
   function metrics(id,entries){$(id).replaceChildren(...entries.map(([k,v])=>{const n=node('div',undefined,'metric');n.append(node('small',k),node('b',val(v)));return n}));}
-  function clear(){generation++;partyIds=[];$('partyFit').checked=false;$('partyMembers').replaceChildren();$('partyMetrics').replaceChildren();$('partyStatus').textContent='';$('partyClear').disabled=true;baseline=null;coverage=null;refreshCoverage();result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;for(const id of ['starterMetrics','dexMetrics','fieldMetrics','warnings','cards'])$(id).replaceChildren();for(const id of ['meta','count','page','warningCount'])$(id).textContent='';status(schema&&catalog?'준비 완료 · 파일 선택':'스키마/카탈로그 확인 필요');}
+  function clear(){generation++;partyIds=[];$('partyFit').checked=false;$('partyMembers').replaceChildren();$('partyMetrics').replaceChildren();$('partyStatus').textContent='';$('partyClear').disabled=true;baseline=null;coverage=null;refreshCoverage();result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;for(const id of ['starterMetrics','dexMetrics','fieldMetrics','warnings','cards','statsOverview','statsProgress','statsDetail'])$(id).replaceChildren();for(const id of ['meta','count','page','warningCount'])$(id).textContent='';status(schema&&catalog?'준비 완료 · 파일 선택':'스키마/카탈로그 확인 필요');}
   function render(){
     if(!result)return;const starter=$('mode').value==='starter',key=starter?'owned':'caught';
     const opts=Object.fromEntries(['mode','search','owned','mapped','sort','passive','hidden','egg','nature','shiny','cost','forms'].map(id=>[id,$(id).value]));opts.warningsOnly=$('warningsOnly').checked;
@@ -56,8 +56,23 @@
   $('partyClear').onclick=()=>{partyIds=[];refreshParty();render()};
   $('partyFit').onchange=()=>{if($('partyFit').checked){$('mode').value='starter';modeControls()}page=0;render()};
 
+
+  function renderStats(r){
+    const s=window.HubAfStats.summarize(r),percent=(n,d)=>d?(100*n/d).toFixed(1)+'%':'미확인';
+    const ratio=x=>x.yes+'/'+x.known+' ('+percent(x.yes,x.known)+')';
+    metrics('statsOverview',[['스타터 보유 (확인 기준)',ratio(s.starterOwnership)],['종 도감 포획 (확인 기준)',ratio(s.dexCaught)],['보유 스타터 통계 대상',s.owned]]);
+    const bar=(label,x)=>{const el=node('div',undefined,'stat-row'),head=node('div',undefined,'stat-label');head.append(node('strong',label),node('span',ratio(x)));const track=node('div',undefined,'stat-track');for(const [n,cls] of [[x.yes,'stat-yes'],[x.no,'stat-no']]){const seg=node('span',undefined,cls);seg.style.width=(x.total?100*n/x.total:0)+'%';track.append(seg)}el.append(head,track,node('small','완료 '+x.yes+' · 미완료 '+x.no+' · 미확인 '+x.unknown+' · 해당 없음 '+(x.excluded??0)));return el};
+    $('statsProgress').replaceChildren(...s.rows.map(x=>bar(x.label,x)));
+    const details=[bar('알기술 슬롯',s.eggSlots),bar('적용 특성 슬롯',s.ability)];
+    details.push(node('p','할인 단계: '+s.discount.map((n,i)=>i+'회 '+n+'종').join(' / ')+' / 미확인 '+s.discountUnknown+'종'));
+    details.push(node('p','보유 스타터 실제 코스트 분포'));for(const b of s.costBuckets)details.push(node('p',b.label+' : '+b.count+'종'));
+    details.push(node('small','코스트 미확인 '+s.costUnknown+' · 불일치 '+s.costConflicts+' · 매핑 제외 스타터 '+s.unmappedStarters+' / 종 '+s.unmappedDex+' · 보유 미확인 '+s.starterOwnership.unknown+' / 포획 미확인 '+s.dexCaught.unknown));
+    details.push(node('small','비율은 확인된 값(완료+미완료) 기준이며, 막대 전체는 해당 없음 제외 관측 대상입니다. 청록 완료 / 회색 미완료 / 배경 미확인.'));
+    $('statsDetail').replaceChildren(...details);
+  }
+
   function accept(text){
-    const parsed=window.HubAfDraft.parse(text,schema),r=window.HubAfDraftReport.inspect(parsed,catalog);result=r;partyIds=[];$('partyFit').checked=false;refreshParty();page=0;coverage=window.HubAfCoverage.capture(r);refreshCoverage();
+    const parsed=window.HubAfDraft.parse(text,schema),r=window.HubAfDraftReport.inspect(parsed,catalog);result=r;renderStats(r);partyIds=[];$('partyFit').checked=false;refreshParty();page=0;coverage=window.HubAfCoverage.capture(r);refreshCoverage();
     $('meta').textContent='AF '+r.afVersion+' · '+r.capturedAt+' · '+(r.identity==='unverified'?'계정 미확인':'계정 확인 주장 (검증 안 됨)')+' · '+r.coverage.observedMode+' (전체 범위 검증 안 됨) · 게임 리비전 '+(r.gameRevision?'관측됨':'미확인');
     const stat=(s,yes,no)=>[['관측',s.observed],['ID 매핑',s.mapped],[yes,s.yes],[no,s.no],['미확인',s.unknown]];
     metrics('starterMetrics',stat(r.starterStats,'보유','미보유'));metrics('dexMetrics',stat(r.dexStats,'포획','미포획'));
@@ -82,7 +97,7 @@
   window.addEventListener('pagehide',clear);
   (async()=>{try{
     const [s,c]=await Promise.all(['docs/af-integration/draft.2/snapshot.schema.json','af-preview-catalog.json'].map(async path=>{const r=await fetch(path,{credentials:'omit'});if(!r.ok)throw Error('asset');return r.json()}));
-    if(typeof window.HubAfDraft?.parse!=='function'||typeof window.HubAfDraftReport?.inspect!=='function'||typeof window.HubAfCoverage?.capture!=='function'||typeof window.HubAfDexQuery?.query!=='function'||typeof window.HubAfParty?.inspect!=='function')throw Error('validator unavailable');
+    if(typeof window.HubAfDraft?.parse!=='function'||typeof window.HubAfDraftReport?.inspect!=='function'||typeof window.HubAfCoverage?.capture!=='function'||typeof window.HubAfDexQuery?.query!=='function'||typeof window.HubAfParty?.inspect!=='function'||typeof window.HubAfStats?.summarize!=='function')throw Error('validator unavailable');
     if(s.properties?.contractRevision?.const!=='draft.2'||c.revision!=='915fae1ee3b3994f29e72bfd42ce7779100252f8'||Object.keys(c.species??{}).length!==1084)throw Error('asset revision');
     schema=s;catalog=c.species;$('file').disabled=$('parse').disabled=false;status('준비 완료 · draft.2 구조 검증 · 1,084종 기준 카탈로그');
   }catch{status('스키마/카탈로그 초기화 실패 · 새로고침 필요')}})();
