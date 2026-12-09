@@ -61,7 +61,7 @@
     if(!bridgeAllowed){bridgeStatus('자동 전달은 지정된 HTTPS 테스트 주소에서만 지원');return;}
     if(!catalog){bridgeStatus('카탈로그 확인 실패 · 자동 수신 불가');return;}
     bridge=api.create({parse:text=>window.HubAfPreview.parse(text,catalog),apply:next=>{request++;applyPreview(next)},idFactory:()=>crypto.randomUUID()});
-    $('bridgeOn').onclick=()=>{try{bridge.arm();refreshBridge();bridgeStatus('수신 대기 · 이 탭에서 AF 데이터를 보내세요');}catch{stopBridge();bridgeStatus('수신 활성화 실패');}};
+    $('bridgeOn').onclick=()=>{try{request++;bridge.arm();refreshBridge();bridgeStatus('수신 대기 · 이 탭에서 AF 데이터를 보내세요');}catch{stopBridge();bridgeStatus('수신 활성화 실패');}};
     $('bridgeOff').onclick=stopBridge;
     const hello=()=>{emit(api.EVENTS.ready,bridge.ready())};
     const receive=e=>{let raw;try{raw=e.detail}catch{return;}const ack=bridge.receive(raw);if(!ack)return;emit(api.EVENTS.ack,ack);if(bridge.ready().enabled&&ack.receiverId===bridge.ready().receiverId){bridgeStatus(ack.status==='PREVIEW_APPLIED'?'자동 수신 완료 · '+new Date().toLocaleTimeString('ko-KR')+' · Firebase 저장 안 함':ack.status==='DUPLICATE_PREVIEW'?'중복 전송 확인 · 기존 미리보기 유지':'자동 수신 보류 · '+ack.status);}};
