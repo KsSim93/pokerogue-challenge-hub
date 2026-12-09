@@ -15,7 +15,7 @@ test('unchanged advances time fence',()=>{let p=selected();p.stage(sample());app
 test('equal time conflict',()=>{let p=selected();p.stage(sample());approve(p);p.stage(sample(x=>x.rows[0].candy=0));ok(approve(p)==='CONFLICT')});
 test('candy decrease and zero retained',()=>{let p=selected();p.stage(sample());approve(p);p.stage(later(x=>x.rows[0].candy=0));ok(approve(p)==='APPROVED_IN_MEMORY'&&p.saved().rows[0].candy===0&&p.list().profiles[0].delta.candyDecrease===1)});
 test('partial omission is not unowned',()=>{let p=selected();p.stage(sample());approve(p);p.stage(later(x=>x.rows.pop()));approve(p);ok(p.list().profiles[0].delta.notObserved===1&&p.saved().rows.length===1)});
-test('unknown observed explicitly',()=>{let p=selected();p.stage(sample());approve(p);p.stage(later(x=>x.rows[0].owned=null));approve(p);ok(p.saved().rows[0].owned===null&&p.list().profiles[0].delta.unknownFields===1)});
+test('unknown observed explicitly',()=>{let p=selected();p.stage(sample());approve(p);p.stage(later(x=>x.rows[0].ivs=null));approve(p);ok(p.saved().rows[0].ivs===null&&p.list().profiles[0].delta.unknownFields===1)});
 test('clear invalidates approval',()=>{let p=selected();p.stage(sample());p.clearPending();ok(approve(p)==='STALE_APPROVAL')});
 test('reset erases all',()=>{let p=selected();p.stage(sample());approve(p);p.reset();ok(!p.saved()&&!p.list().profiles.length)});
 test('snapshot defensive copy',()=>{let p=selected();const x=sample();p.stage(x);x.rows[0].candy=0;approve(p);let y=p.saved();y.rows[0].candy=1;ok(p.saved().rows[0].candy===32)});
