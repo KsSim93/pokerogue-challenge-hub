@@ -1,0 +1,56 @@
+/* Preview only. Intentionally no Firebase, localStorage, game or network upload. */
+(() => {
+  'use strict';
+  const $=id=>document.getElementById(id);
+  let catalog=null,catalogRevision=null,result=null,page=0,request=0;
+  const size=24;
+  const setStatus=s=>{$('status').textContent=s};
+  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
+  const value=v=>v===null?'미확인':String(v);
+  const state=v=>v===null?'미확인':v?'해금':'미해금';
+  const own=v=>v===null?'미확인':v?'보유':'미보유';
+  const masks=(v,n)=>v===null?'미확인':Array.from({length:n},(_,i)=>(i+1)+': '+state(!!(v&(1<<i)))).join(' · ');
+  const names=['노력','외로움','용감','고집','개구쟁이','대담','온순','무사태평','장난꾸러기','촐랑','겁쟁이','성급','성실','명랑','천진난만','조심','의젓','냉정','수줍음','덜렁','차분','얌전','건방','신중','변덕'];
+  function clear(){request++;result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;$('cards').replaceChildren();$('issues').replaceChildren();$('meta').textContent='';$('metrics').replaceChildren();setStatus(catalog?'준비 완료 · 개인 기록에 저장하지 않음':'카탈로그 확인 필요 · 미매핑으로 검증 가능')}
+  function render(){
+    if(!result)return;
+    const q=$('search').value.trim().toLowerCase(),o=$('ownedFilter').value,m=$('mapFilter').value;
+    const rows=result.rows.filter(r=>(o==='all'||String(r.owned)===o)&&(m==='all'||r.catalogStarter!==true)&&(!q||[r.speciesId,r.speciesKey,r.displayName].some(x=>x!==null&&String(x).toLowerCase().includes(q))));
+    const pages=Math.max(1,Math.ceil(rows.length/size));page=Math.min(page,pages-1);
+    $('resultCount').textContent='표시 대상 '+rows.length+'종 / 관측 '+result.rows.length+'종';
+    $('page').textContent=(page+1)+' / '+pages;$('prev').disabled=page===0;$('next').disabled=page>=pages-1;
+    const frag=document.createDocumentFragment();
+    for(const r of rows.slice(page*size,(page+1)*size)){
+      const el=node('article',undefined,'mon'),idLabel='#'+r.speciesId+' · '+(r.speciesKey??'미매핑');
+      el.append(node('h3',r.displayName??r.speciesKey??('미매핑 #'+r.speciesId)),node('small',idLabel),node('p',own(r.owned)+' · '+(r.catalogStarter===true?'스타터 ID 일치':r.catalogStarter===false?'기준 카탈로그 비스타터':'ID 미확인'),r.owned===true?'success':'muted'));
+      const dl=node('dl');
+      const need=r.passiveUnlocked===false&&r.candy!==null&&r.passiveCandyRequired!==null?Math.max(0,r.passiveCandyRequired-r.candy):null;
+      const pairs=[['사탕',value(r.candy)],['패시브',state(r.passiveUnlocked)+' / '+(r.passiveEnabled===null?'활성 미확인':r.passiveEnabled?'활성':'비활성')],['패시브 필요량',value(r.passiveCandyRequired)+(need===null?'':' (부족 '+need+')')],['일반 특성 슬롯',masks(r.abilityMask===null?null:r.abilityMask&3,2)],['숨특 슬롯',state(r.hiddenUnlocked)],['성격',r.natureIds===null?'미확인':r.natureIds.map(n=>names[n]+' (#'+n+')').join(', ')||'확인된 해금 없음'],['알기술 슬롯',masks(r.eggMoveMask,4)],['코스트 관측값',value(r.baseCost)+' → '+value(r.currentCost)],['감소 단계',value(r.costReduction)],['다음 감소 사탕',r.costReduction===2?'해당 없음':value(r.nextReductionCandyRequired)],['도감 IV',r.ivs===null?'미확인':['HP','공','방','특공','특방','스피드'].map((k,i)=>k+' '+r.ivs[i]).join(' / ')],['폼·이로치','미확인 (해석 보류)']];
+      for(const [k,v] of pairs)dl.append(node('dt',k),node('dd',v));
+      el.append(dl);const warnings=result.warnings.filter(w=>w.speciesId===r.speciesId);if(warnings.length)el.append(node('p',warnings.map(w=>w.code).join(' · '),'warning'));frag.append(el);
+    }
+    if(!rows.length)frag.append(node('p','조건에 맞는 관측 없음','muted'));
+    $('cards').replaceChildren(frag);
+  }
+  function accept(text){
+    const next=window.HubAfPreview.parse(text,catalog);
+    result=next;page=0;
+    $('meta').textContent='AF '+next.afVersion+' · '+next.capturedAt+' (AF 기기 시각) · 카탈로그 '+(catalogRevision?.slice(0,7)??'미확인')+' · 계정 미바인딩 / 수집 범위 미검증';
+    const metrics=Object.entries({관측:next.summary.observed,매핑:next.summary.mapped,보유:next.summary.owned,미보유:next.summary.notOwned,미확인:next.summary.unknownOwned});
+    $('metrics').replaceChildren(...metrics.map(([k,v])=>{const n=node('div',undefined,'metric');n.append(node('small',k),node('b',v));return n}));
+    $('issueCount').textContent='검증 경고 '+next.warnings.length+'건';
+    $('issues').replaceChildren(...next.warnings.slice(0,300).map(w=>node('p',(w.speciesId===null?'전체':'#'+w.speciesId)+' · '+w.code,'warning')));
+    if(next.warnings.length>300)$('issues').append(node('p','나머지 경고는 각 포켓몬 카드에서 확인하세요.','muted'));
+    $('result').hidden=false;render();setStatus('검증 완료 · 관측 '+next.rows.length+'종 · 경고 '+next.warnings.length+'건 · 저장/업로드 안 함');
+  }
+  function failure(e){setStatus('가져오기 실패: '+e.message+(result?' · 이전 미리보기 유지':''))}
+  $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;const id=++request;try{if(f.size>window.HubAfPreview.MAX_BYTES)throw Error('JSON 크기 제한 초과 (2 MiB)');const t=await f.text();if(id===request)accept(t)}catch(e){if(id===request)failure(e)}finally{if(id===request)$('file').value=''}};
+  $('parse').onclick=()=>{request++;try{accept($('paste').value);$('paste').value=''}catch(e){failure(e)}};
+  $('clear').onclick=clear;
+  for(const id of ['search','ownedFilter','mapFilter'])$(id).addEventListener(id==='search'?'input':'change',()=>{page=0;render()});
+  $('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
+  $('file').disabled=$('parse').disabled=true;
+  (async()=>{try{const r=await fetch('af-preview-catalog.json',{credentials:'omit'});if(!r.ok)throw Error('catalog unavailable');const d=await r.json();if(d.revision!=='915fae1ee3b3994f29e72bfd42ce7779100252f8'||Object.keys(d.species??{}).length!==1084)throw Error('catalog revision');catalog=d.species;catalogRevision=d.revision;setStatus('준비 완료 · 1,084종 기준 ID 매핑 · 파일 선택')}
+  catch{setStatus('카탈로그 로딩 실패 · 미매핑 상태로 검증 가능')}
+  finally{$('file').disabled=$('parse').disabled=false}})();
+})();
