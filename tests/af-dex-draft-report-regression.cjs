@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict'),V=require('../af-dex-draft-validator.js'),R=require('../af-dex-draft-report.js'),S=require('../docs/af-integration/draft.2/snapshot.schema.json'),F=require('../docs/af-integration/draft.2/fixtures.json'),C=require('../af-preview-catalog.json').species;
+let n=0;const check=(name,fn)=>{fn();console.log('PASS '+name);n++};
+const clone=x=>JSON.parse(JSON.stringify(x));
+const inspect=x=>R.inspect(V.parse(JSON.stringify(x),S),C);
+check('separate starter and dex counts',()=>{const r=inspect(F.unverified);assert.equal(r.starterStats.observed,1);assert.equal(r.dexStats.observed,2);assert.equal(r.starterStats.yes,1);assert.equal(r.dexStats.unknown,1);});
+check('unverified game revision is diagnostic not structural failure',()=>{const r=inspect(F.unverified);assert.equal(r.identity,'unverified');assert.ok(r.warnings.some(w=>w.code==='GAME_REVISION_UNKNOWN'));assert.equal(r.coverage.verified,false);});
+check('zero false and null not conflated',()=>{const r=inspect(F.partialNullAndZero);assert.equal(r.starterStats.no,1);assert.equal(r.starters[0].candy,0);assert.equal(r.counts.candyKnown,1);assert.equal(r.counts.passiveCostKnown,0);});
+check('species key mismatch not mapped',()=>{const x=clone(F.unverified);x.starters[0].speciesKey='DUGTRIO';const r=inspect(x);assert.equal(r.starterStats.mapped,0);assert.ok(r.warnings.some(w=>w.code==='KEY_MISMATCH'));});
+check('unmapped species and nonstarter detected',()=>{const x=clone(F.unverified);x.starters[0].speciesId=51;x.starters[0].speciesKey=null;x.coverage.starterIds=[51];x.dexSpecies[1].speciesId=999999;x.dexSpecies[1].speciesKey=null;x.coverage.dexSpeciesIds=[50,999999];const r=inspect(x);assert.ok(r.warnings.some(w=>w.code==='NOT_STARTER'));assert.ok(r.warnings.some(w=>w.code==='UNMAPPED_ID'));});
+check('discount discrepancy is warning',()=>{const x=clone(F.unverified);x.starters[0].cost.actualClassic=2;assert.ok(inspect(x).warnings.some(w=>w.code==='CLASSIC_COST_DIFF'));});
+check('ability applicability not inferred from unlocked bit',()=>{const x=clone(F.unverified);x.starters[0].abilities.forEach(a=>a.applicable=null);assert.equal(inspect(x).counts.abilityApplicabilityKnown,0);});
+check('unknown forms and shiny remain unknown',()=>{const x=clone(F.unverified);x.dexSpecies[0].forms=null;const r=inspect(x);assert.equal(r.counts.formsKnown,0);assert.equal(r.counts.shinyKnown,0);});
+check('claimed full coverage never verified',()=>{const x=clone(F.unverified);x.coverage.mode='full';x.coverage.reason=null;const r=inspect(x);assert.equal(r.coverage.verified,false);assert.ok(r.warnings.some(w=>w.code==='FULL_COVERAGE_UNVERIFIED'));});
+console.log('총 '+n+'개 통과');
