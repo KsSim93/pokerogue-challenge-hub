@@ -3,9 +3,10 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('nod
 const html=fs.readFileSync(process.argv[2]||'preview/v1.2/draft2.html','utf8');
 const F=require('../docs/af-integration/draft.2/fixtures.json');
 const blocks=[...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
-assert.equal(blocks.length,5);assert.match(html,/connect-src 'none'/);
+assert.equal(blocks.length,6);assert.match(html,/connect-src 'none'/);
 assert.equal(blocks[2][2],fs.readFileSync('af-dex-draft-validator.js','utf8'));
 assert.equal(blocks[3][2],fs.readFileSync('af-dex-draft-report.js','utf8'));
+assert.equal(blocks[4][2],fs.readFileSync('af-dex-coverage.js','utf8'));
 for(const m of blocks.slice(2))new vm.Script(m[2]);
 const el=()=>({value:'',textContent:'',hidden:false,disabled:false,files:[],children:[],listeners:{},append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},addEventListener(k,f){this.listeners[k]=f}});
 function boot(skipValidator=false){
@@ -20,12 +21,14 @@ function boot(skipValidator=false){
 async function run(){
   const {nodes:n,listeners}=boot();assert.equal(n.file.disabled,false);
   n.paste.value=JSON.stringify(F.unverified);n.parse.onclick();assert.match(n.status.textContent,/구조 검증 성공/);assert.equal(n.result.hidden,false);assert.match(n.count.textContent,/1종/);
+  n.baselineSet.onclick();assert.match(n.baselineStatus.textContent,/기준: AF/);
+  n.paste.value=JSON.stringify(F.partialNullAndZero);n.parse.onclick();assert.match(n.status.textContent,/구조 검증 성공/);assert.equal(n.baselineClear.disabled,false);
   n.mode.value='dex';n.mode.listeners.change();assert.match(n.count.textContent,/2종/);
   n.owned.value='null';n.owned.listeners.change();assert.match(n.count.textContent,/1종/);
   n.paste.value='{}';n.parse.onclick();assert.match(n.status.textContent,/이전 정상 결과 유지/);
-  let resolve;const delayed=new Promise(r=>{resolve=r});n.file.files=[{size:100,text:()=>delayed}];const reading=n.file.onchange();n.clear.onclick();resolve(JSON.stringify(F.unverified));await reading;assert.equal(n.result.hidden,true);
+  let resolve;const delayed=new Promise(r=>{resolve=r});n.file.files=[{size:100,text:()=>delayed}];const reading=n.file.onchange();n.clear.onclick();resolve(JSON.stringify(F.unverified));await reading;assert.equal(n.result.hidden,true);assert.equal(n.baselineClear.disabled,true);
   n.paste.value=JSON.stringify(F.unverified);n.parse.onclick();listeners.pagehide();assert.equal(n.result.hidden,true);
   const bad=boot(true).nodes;assert.equal(bad.file.disabled,true);assert.match(bad.status.textContent,/초기화 실패/);
-  console.log('PASS deployed HTML syntax/source, import, filtering, invalid file, delayed clear, pagehide and missing module');
+  console.log('PASS deployed HTML syntax/source, import, coverage baseline, filtering, invalid file, delayed clear, pagehide and missing module');
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
