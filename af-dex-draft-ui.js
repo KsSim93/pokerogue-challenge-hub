@@ -42,6 +42,7 @@
   window.addEventListener('pagehide',clear);
   (async()=>{try{
     const [s,c]=await Promise.all(['docs/af-integration/draft.2/snapshot.schema.json','af-preview-catalog.json'].map(async path=>{const r=await fetch(path,{credentials:'omit'});if(!r.ok)throw Error('asset');return r.json()}));
+    if(typeof window.HubAfDraft?.parse!=='function'||typeof window.HubAfDraftReport?.inspect!=='function')throw Error('validator unavailable');
     if(s.properties?.contractRevision?.const!=='draft.2'||c.revision!=='915fae1ee3b3994f29e72bfd42ce7779100252f8'||Object.keys(c.species??{}).length!==1084)throw Error('asset revision');
     schema=s;catalog=c.species;$('file').disabled=$('parse').disabled=false;status('준비 완료 · draft.2 구조 검증 · 1,084종 기준 카탈로그');
   }catch{status('스키마/카탈로그 초기화 실패 · 새로고침 필요')}})();
