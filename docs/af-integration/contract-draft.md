@@ -75,6 +75,8 @@ HUB는 고정 게임 리비전 SpeciesId enum 파서를 보유한다. 역맵을 
 
 ## 3. 전송 인터페이스: AF는 Firestore에 직접 접속하지 않음
 
+**2026-12-09 추가:** [미리보기 GM 브리지 v1](bridge-preview-v1.md), [요청 JSON Schema](bridge-preview-request.schema.json), [가상 요청 fixture](bridge-preview-request.example.json)를 구현/협의 대상으로 분리했다. 기존 수동 파일은 사용자 실기기에서 572종 매핑 및 경고 0건 확인. 신규 브리지 수신기는 미리보기 전용으로 구현되었고 V8 모의 테스트 17건 및 기존 27건 통과(TextEncoder 스텁). 실제 송신기 및 Firefox/Tampermonkey 통합은 미검증. 아래 최종 클라우드 계약은 별도 미확정 제안이다.
+
 1. AF의 명시적 'HUB용 도감 내보내기'에서 읽기 전용 캡처 → JSON 다운로드/복사. 수동 가져오기를 기준 경로로 먼저 지원한다.
 2. 편의 경로(협의 대상): 같은 Tampermonkey 스크립트의 게임 측/정확한 HUB URL 측 분기를 사용. 스크립트 전용 GM 저장소에 제한된 pending envelope를 저장하고 HUB 수신 탭에서만 읽는다. 게임 페이지의 window/localStorage에 토큰이나 브리지 비밀을 놓지 않는다. HUB에서 로그인과 대상 프로필을 확인한 뒤 사용자가 'AF 데이터 받기'를 눌러 JSON 전달. 게임→HUB 직접 postMessage, URL 쿼리/fragment에 데이터 삽입, 외부 서버 전송은 기본안 제외.
 3. HUB의 페이지 내부 수신 인터페이스 초안: `acceptAfSnapshot(envelope, {transport, confirmedProfileId})` → 검증, 미리보기, 로컬 보존, 클라우드 반영. Tampermonkey 페이지 경계에서는 HUB 전용 이벤트 `pokerogue-hub:af-snapshot:v1`에 JSON 문자열 전달(Chrome/Firefox realm 차이 때문에 객체 직접 전달 금지). 이벤트 자체는 인증이 아니므로 임의 호출 시에도 사용자 승인과 현재 UID/프로필 검증 필수. 최대 크기/타임아웃, 정확한 사이트 경로, 한 번의 요청 ID, 리스너 cleanup 적용. UI에서 보이는 미리보기 후 승인하며, ACK는 snapshotId, 상태 및 서버 커밋에 성공한 경우 해당 프로필의 승인된 revision만 포함한다. revision은 기존 연결과 snapshotId가 일치하는 기기에서만 다음 baseRevision으로 사용한다. Firebase UID/ID token/refresh token은 반환하지 않는다.
