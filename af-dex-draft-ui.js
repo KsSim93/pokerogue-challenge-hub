@@ -1,18 +1,18 @@
 (() => {
   'use strict';
   const $=id=>document.getElementById(id),size=24;
-  let schema=null,catalog=null,result=null,page=0,generation=0,baseline=null,coverage=null;
+  let schema=null,catalog=null,result=null,page=0,generation=0,baseline=null,coverage=null,partyIds=[];
   const node=(tag,t,cls)=>{const n=document.createElement(tag);if(t!==undefined)n.textContent=String(t);if(cls)n.className=cls;return n};
   const status=t=>{$('status').textContent=t};
   const val=v=>v===null||v===undefined?'미확인':String(v);
   const flag=(v,yes='해금',no='미해금')=>v===null?'미확인':v?yes:no;
   const names=['노력','외로움','용감','고집','개구쟁이','대담','온순','무사태평','장난꾸러기','촐랑','겁쟁이','성급','성실','명랑','천진난만','조심','의젓','냉정','수줍음','덜렁','차분','얌전','건방','신중','변덕'];
   function metrics(id,entries){$(id).replaceChildren(...entries.map(([k,v])=>{const n=node('div',undefined,'metric');n.append(node('small',k),node('b',val(v)));return n}));}
-  function clear(){generation++;baseline=null;coverage=null;refreshCoverage();result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;for(const id of ['starterMetrics','dexMetrics','fieldMetrics','warnings','cards'])$(id).replaceChildren();for(const id of ['meta','count','page','warningCount'])$(id).textContent='';status(schema&&catalog?'준비 완료 · 파일 선택':'스키마/카탈로그 확인 필요');}
+  function clear(){generation++;partyIds=[];$('partyFit').checked=false;$('partyMembers').replaceChildren();$('partyMetrics').replaceChildren();$('partyStatus').textContent='';$('partyClear').disabled=true;baseline=null;coverage=null;refreshCoverage();result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;for(const id of ['starterMetrics','dexMetrics','fieldMetrics','warnings','cards'])$(id).replaceChildren();for(const id of ['meta','count','page','warningCount'])$(id).textContent='';status(schema&&catalog?'준비 완료 · 파일 선택':'스키마/카탈로그 확인 필요');}
   function render(){
     if(!result)return;const starter=$('mode').value==='starter',key=starter?'owned':'caught';
     const opts=Object.fromEntries(['mode','search','owned','mapped','sort','passive','hidden','egg','nature','shiny','cost','forms'].map(id=>[id,$(id).value]));opts.warningsOnly=$('warningsOnly').checked;
-    const rows=window.HubAfDexQuery.query(result,opts);
+    const rows=window.HubAfDexQuery.query(result,opts).filter(r=>!starter||!$('partyFit').checked||window.HubAfParty.canAdd(result,partyIds,r.speciesId)===null);
     const pages=Math.max(1,Math.ceil(rows.length/size));page=Math.max(0,Math.min(page,pages-1));$('count').textContent='표시 '+rows.length+'종 / 관측 '+(starter?result.starters.length:result.dexSpecies.length)+'종';$('page').textContent=(page+1)+' / '+pages;$('prev').disabled=page===0;$('next').disabled=page>=pages-1;
     const frag=document.createDocumentFragment();
     for(const r of rows.slice(page*size,(page+1)*size)){
@@ -23,7 +23,7 @@
         fields.push(['사탕',val(r.candy)],['패시브',flag(p.unlocked)+' / '+flag(p.enabled,'활성','비활성')],['패시브 필요 사탕',val(p.requiredCandy)],['패시브 부족 사탕',val(window.HubAfDexQuery.missingCandy(r,'passive'))],['특성 슬롯',r.abilities===null?'미확인':r.abilities.map(a=>(a.slot+1)+': '+(a.applicable===false?'해당 없음':flag(a.unlocked)+(a.applicable===null?' (적용 미확인)':' (적용 관측)'))).join(' · ')],['성격',r.natures===null?'미확인':r.natures.map(n=>names[n]).join(', ')||'확인된 해금 없음'],['알기술 슬롯',r.eggMoves===null?'미확인':r.eggMoves.map(a=>(a.index+1)+': '+flag(a.unlocked)+' / ID '+val(a.moveId)).join(' · ')],['기본 / 실제 코스트',val(c.base)+' / '+val(c.actualClassic)],['할인 단계',val(c.reductionStage)],['다음 할인 사탕',c.reductionStage===2?'해당 없음':val(c.nextReductionCandy)],['할인 부족 사탕',val(window.HubAfDexQuery.missingCandy(r,'discount'))],['이로치',flag(r.shiny.owned,'보유','미보유')+' / 등급 '+(r.shiny.variants===null?'미확인':r.shiny.variants.join(', ')||'없음')],['IV',['hp','atk','def','spatk','spdef','spd'].map((k,i)=>['HP','공','방','특공','특방','스피드'][i]+' '+val(r.ivs[k])).join(' / ')]);
       }else fields.push(['폼 관측',r.forms===null?'미확인':r.forms.map(f=>f.index+' '+val(f.key)+' / '+flag(f.caught,'포획','미포획')+' / 스타터 '+flag(f.starterSelectable,'선택 가능','선택 불가')).join(' · ')||'관측 없음']);
       const dl=node('dl');for(const [k,v] of fields)dl.append(node('dt',k),node('dd',v));el.append(dl);
-      const w=result.warnings.filter(x=>x.scope===(starter?'starter':'dex')&&x.speciesId===r.speciesId);if(w.length)el.append(node('p',w.map(x=>x.code).join(' · '),'warning'));frag.append(el);
+      const w=result.warnings.filter(x=>x.scope===(starter?'starter':'dex')&&x.speciesId===r.speciesId);if(w.length)el.append(node('p',w.map(x=>x.code).join(' · '),'warning'));if(starter){const id=r.speciesId,bad=window.HubAfParty.canAdd(result,partyIds,id),selected=partyIds.includes(id);const b=node('button',selected?'파티에서 제거':bad?partyMessage(bad):'파티에 추가');b.disabled=!selected&&bad!==null;b.onclick=()=>{if(selected){partyIds=window.HubAfParty.remove(partyIds,id);refreshParty();render();return}const p=window.HubAfParty.add(result,partyIds,id);partyIds=p.ids;refreshParty(p.error);render()};el.append(b)}frag.append(el);
     }
     if(!rows.length)frag.append(node('p','조건에 맞는 관측 없음','muted'));$('cards').replaceChildren(frag);
   }
@@ -42,8 +42,22 @@
   $('baselineSet').onclick=()=>{if(!coverage)return;baseline=coverage;refreshCoverage()};
   $('baselineClear').onclick=()=>{baseline=null;refreshCoverage()};
 
+
+  const partyLabels={UNMAPPED:'ID 매핑 미확인',NOT_OWNED:'미보유 스타터',OWNERSHIP_UNKNOWN:'보유 여부 미확인',COST_UNKNOWN:'실제 코스트 미확인',COST_CONFLICT:'코스트 불일치',DUPLICATE_SPECIES:'이미 선택한 종',PARTY_FULL:'최대 6종',OVER_BUDGET:'10코스트 초과',SHARED_ROOT_REVIEW:'원종이 같은 스타터 포함 · 게임에서 확인 필요',INVALID:'선택 조건 확인 필요'};
+  const partyMessage=e=>partyLabels[e]??'선택 조건 확인 필요';
+  function refreshParty(error=null){
+    if(!result)return;
+    const p=window.HubAfParty.inspect(result,partyIds);
+    metrics('partyMetrics',[['사용 코스트',val(p.total)+' / 10'],['남은 코스트',val(p.remaining)],['편성',p.count+' / 6']]);
+    $('partyClear').disabled=!partyIds.length;
+    $('partyStatus').textContent=error?partyMessage(error):p.issues.length?p.issues.map(partyMessage).join(' · '):p.count?'관측 코스트 기준 편성 가능 · 게임 내 최종 확인 필요':'스타터를 선택하세요.';
+    $('partyMembers').replaceChildren(...p.members.map(m=>{const el=node('div',undefined,'party-member'),b=node('button','제거');b.setAttribute('aria-label',m.name+' 제거');b.onclick=()=>{partyIds=window.HubAfParty.remove(partyIds,m.id);refreshParty();render()};el.append(node('span',m.name+' · '+val(m.cost)),b);return el}));
+  }
+  $('partyClear').onclick=()=>{partyIds=[];refreshParty();render()};
+  $('partyFit').onchange=()=>{if($('partyFit').checked){$('mode').value='starter';modeControls()}page=0;render()};
+
   function accept(text){
-    const parsed=window.HubAfDraft.parse(text,schema),r=window.HubAfDraftReport.inspect(parsed,catalog);result=r;page=0;coverage=window.HubAfCoverage.capture(r);refreshCoverage();
+    const parsed=window.HubAfDraft.parse(text,schema),r=window.HubAfDraftReport.inspect(parsed,catalog);result=r;partyIds=[];$('partyFit').checked=false;refreshParty();page=0;coverage=window.HubAfCoverage.capture(r);refreshCoverage();
     $('meta').textContent='AF '+r.afVersion+' · '+r.capturedAt+' · '+(r.identity==='unverified'?'계정 미확인':'계정 확인 주장 (검증 안 됨)')+' · '+r.coverage.observedMode+' (전체 범위 검증 안 됨) · 게임 리비전 '+(r.gameRevision?'관측됨':'미확인');
     const stat=(s,yes,no)=>[['관측',s.observed],['ID 매핑',s.mapped],[yes,s.yes],[no,s.no],['미확인',s.unknown]];
     metrics('starterMetrics',stat(r.starterStats,'보유','미보유'));metrics('dexMetrics',stat(r.dexStats,'포획','미포획'));
@@ -62,13 +76,13 @@
   }
   for(let i=0;i<names.length;i++){const o=node('option',names[i]);o.value=String(i);$('nature').append(o)}
   const filterIds=['mode','search','owned','mapped','sort','passive','hidden','egg','nature','shiny','cost','forms','warningsOnly'];
-  for(const id of filterIds)$(id).addEventListener(id==='search'?'input':'change',()=>{page=0;if(id==='mode')modeControls();render()});
+  for(const id of filterIds)$(id).addEventListener(id==='search'?'input':'change',()=>{page=0;if(id==='mode'){modeControls();if($('mode').value==='dex')$('partyFit').checked=false}render()});
   $('filterReset').onclick=()=>{for(const id of filterIds){if(id==='mode')continue;if(id==='warningsOnly')$(id).checked=false;else $(id).value=id==='search'?'':id==='sort'?'id':'all'}page=0;modeControls();render()};
   modeControls();$('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
   window.addEventListener('pagehide',clear);
   (async()=>{try{
     const [s,c]=await Promise.all(['docs/af-integration/draft.2/snapshot.schema.json','af-preview-catalog.json'].map(async path=>{const r=await fetch(path,{credentials:'omit'});if(!r.ok)throw Error('asset');return r.json()}));
-    if(typeof window.HubAfDraft?.parse!=='function'||typeof window.HubAfDraftReport?.inspect!=='function'||typeof window.HubAfCoverage?.capture!=='function'||typeof window.HubAfDexQuery?.query!=='function')throw Error('validator unavailable');
+    if(typeof window.HubAfDraft?.parse!=='function'||typeof window.HubAfDraftReport?.inspect!=='function'||typeof window.HubAfCoverage?.capture!=='function'||typeof window.HubAfDexQuery?.query!=='function'||typeof window.HubAfParty?.inspect!=='function')throw Error('validator unavailable');
     if(s.properties?.contractRevision?.const!=='draft.2'||c.revision!=='915fae1ee3b3994f29e72bfd42ce7779100252f8'||Object.keys(c.species??{}).length!==1084)throw Error('asset revision');
     schema=s;catalog=c.species;$('file').disabled=$('parse').disabled=false;status('준비 완료 · draft.2 구조 검증 · 1,084종 기준 카탈로그');
   }catch{status('스키마/카탈로그 초기화 실패 · 새로고침 필요')}})();
