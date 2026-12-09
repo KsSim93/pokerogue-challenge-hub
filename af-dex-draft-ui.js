@@ -12,8 +12,9 @@
   function render(){
     if(!result)return;const starter=$('mode').value==='starter',key=starter?'owned':'caught';
     const opts=Object.fromEntries(['mode','search','owned','mapped','sort','passive','hidden','egg','nature','shiny','cost','forms'].map(id=>[id,$(id).value]));opts.warningsOnly=$('warningsOnly').checked;
-    const rows=window.HubAfDexQuery.query(result,opts).filter(r=>!starter||matchesChallenge(r)).filter(r=>!starter||!$('partyFit').checked||partyCanAdd(r.speciesId)===null);
-    const pages=Math.max(1,Math.ceil(rows.length/size));page=Math.max(0,Math.min(page,pages-1));$('count').textContent='표시 '+rows.length+'종 / 관측 '+(starter?result.starters.length:result.dexSpecies.length)+'종';$('page').textContent=(page+1)+' / '+pages;$('prev').disabled=page===0;$('next').disabled=page>=pages-1;
+    const farmLookup=starter&&/^#\d+$/.test(opts.search.trim());
+    const rows=window.HubAfDexQuery.query(result,opts).filter(r=>farmLookup||!starter||matchesChallenge(r)).filter(r=>farmLookup||!starter||!$('partyFit').checked||partyCanAdd(r.speciesId)===null);
+    const pages=Math.max(1,Math.ceil(rows.length/size));page=Math.max(0,Math.min(page,pages-1));$('count').textContent='표시 '+rows.length+'종 / 관측 '+(starter?result.starters.length:result.dexSpecies.length)+'종'+(farmLookup?' · ID 직접 검색 (편성 필터만 우회, 추가 제한 유지)':'');$('page').textContent=(page+1)+' / '+pages;$('prev').disabled=page===0;$('next').disabled=page>=pages-1;
     const frag=document.createDocumentFragment();
     for(const r of rows.slice(page*size,(page+1)*size)){
       const el=node('article',undefined,'mon');el.append(node('h3',r.displayName??r.speciesKey??('#'+r.speciesId)),node('small','#'+r.speciesId+' · '+(r.mapped?(r.catalogKey??'ID 일치'):'카탈로그 미확인')));
