@@ -1,0 +1,17 @@
+'use strict';
+const assert=require('node:assert/strict'),C=require('../af-dex-challenge.js'),T=require('../af-challenge-type-catalog.json'),K=require('../af-preview-catalog.json');
+const db=C.validate(T,K),id=key=>Number(Object.entries(K.species).find(([,r])=>r.key===key)[0]);let n=0;const test=(name,fn)=>{fn();n++;console.log('PASS '+name)};
+test('all 1084 mapped species and 18 types',()=>{assert.equal(Object.keys(db).length,1084);assert.equal(C.types.length,18);assert.equal(Object.values(K.species).filter(x=>x.starter).length,572)});
+test('direct dual type',()=>{assert.equal(C.classification(db,1,'grass').kind,'direct');assert.equal(C.classification(db,1,'poison').kind,'direct');assert.equal(C.classification(db,1,'fire').kind,'none')});
+test('Charmander flying after evolution, dragon form only',()=>{assert.equal(C.classification(db,4,'flying').kind,'evolution');assert.ok(C.classification(db,4,'flying').matches.includes(6));assert.equal(C.classification(db,4,'dragon').kind,'form')});
+test('Eevee branch evolution without reverse edge',()=>{assert.equal(C.classification(db,133,'fairy').kind,'evolution');assert.ok(C.classification(db,133,'fairy').matches.includes(700));assert.equal(C.classification(db,134,'fairy').kind,'none')});
+test('Ralts fighting and Snorunt ghost are conditional',()=>{assert.equal(C.classification(db,id('RALTS'),'fighting').kind,'evolution');assert.equal(C.classification(db,id('SNORUNT'),'ghost').kind,'evolution')});
+test('form-only is not initial anchor or automatically addable',()=>{assert.equal(C.canAdd(db,[],4,'dragon'),'FORM_REVIEW');assert.equal(C.canAdd(db,[id('DRATINI')],4,'dragon'),'FORM_REVIEW')});
+test('direct anchor before evolution candidate',()=>{assert.equal(C.canAdd(db,[],4,'flying'),'NEED_DIRECT');assert.equal(C.canAdd(db,[id('PIDGEY')],4,'flying'),null);assert.equal(C.check(db,[4],'flying').issues.includes('NEED_DIRECT'),true)});
+test('changing type leaves incompatible party explicitly invalid',()=>{assert.ok(C.check(db,[1],'fire').issues.includes('TYPE_REVIEW'));assert.equal(C.check(db,[1],'fire').direct,0)});
+test('exact name/key/id excludes evolutionary root',()=>{const x=C.exclusions(db,K.species,'이상해꽃, DUGTRIO, #6');assert.equal(x.roots.has(1),true);assert.equal(x.roots.has(50),true);assert.equal(x.roots.has(4),true);assert.equal(x.unresolved.length,0);assert.equal(C.canAdd(db,[],1,'grass',x.roots),'USED_FAMILY')});
+test('partial name and unknown ID not guessed',()=>{const x=C.exclusions(db,K.species,'이상해, 999999999');assert.equal(x.roots.size,0);assert.equal(x.unresolved.length,2)});
+test('excluded existing member does not count as anchor',()=>{const x=new Set([id('PIDGEY')]);assert.equal(C.canAdd(db,[id('PIDGEY')],4,'flying',x),'NEED_DIRECT');assert.ok(C.check(db,[id('PIDGEY')],'flying',x).issues.includes('USED_FAMILY'))});
+test('cycle protection and unknown types',()=>{const t={1:{types:['normal'],forms:[],evolutions:[2]},2:{types:['normal'],forms:[],evolutions:[1]}};assert.equal(C.classification(t,1,'fire').kind,'none');assert.equal(C.classification(t,3,'fire').kind,'unknown')});
+test('revision mismatch rejected',()=>{let caught=false;try{C.validate({...T,revision:'bad'},K)}catch{caught=true}assert.equal(caught,true)});
+console.log('총 '+n+'개 통과');
