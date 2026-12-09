@@ -30,13 +30,13 @@
   const formsStatus=r=>r.forms===null?'unknown':r.forms.length===0?'empty':'observed';
   function query(report,options={}){
     const {mode='starter',search='',owned='all',mapped='all',passive='all',hidden='all',egg='all',nature='all',shiny='all',cost='all',forms='all',sort='id',warningsOnly=false}=options;
-    const isStarter=mode!=='dex',q=String(search).trim().normalize('NFKC').toLowerCase().replace(/^#/,'');
+    const isStarter=mode!=='dex',raw=String(search).trim().normalize('NFKC').toLowerCase(),exact=/^#\d+$/.test(raw),q=raw.replace(/^#/,'');
     const warns=new Set(report.warnings.filter(w=>w.scope===(isStarter?'starter':'dex')).map(w=>w.speciesId));
     const rows=(isStarter?report.starters:report.dexSpecies).filter(r=>{
       if(owned!=='all'&&String(r[isStarter?'owned':'caught'])!==owned)return false;
       if(mapped!=='all'&&String(r.mapped)!==mapped)return false;
       if(warningsOnly&&!warns.has(r.speciesId))return false;
-      if(q&&![r.displayName,r.catalogKey,r.speciesKey,r.speciesId].some(v=>known(v)&&String(v).normalize('NFKC').toLowerCase().includes(q)))return false;
+      if(exact?String(r.speciesId)!==q:q&&![r.displayName,r.catalogKey,r.speciesKey,r.speciesId].some(v=>known(v)&&String(v).normalize('NFKC').toLowerCase().includes(q)))return false;
       if(!isStarter)return forms==='all'||formsStatus(r)===forms;
       if(!tri(r.passive.unlocked,passive)||!tri(r.shiny.owned,shiny))return false;
       if(hidden!=='all'&&abilityStatus(r)!==hidden)return false;
