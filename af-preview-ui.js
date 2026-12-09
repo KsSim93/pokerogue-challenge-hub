@@ -57,8 +57,10 @@
   function stopBridge(){if(!bridge)return;bridge.disarm();refreshBridge();bridgeStatus('수신 꺼짐 · 미리보기만 유지');}
   function setupBridge(){
     const api=window.HubAfBridge;
-    bridgeAllowed=!!api&&api.allowed(location.href)&&typeof crypto?.randomUUID==='function';
-    if(!bridgeAllowed){bridgeStatus('자동 전달은 지정된 HTTPS 테스트 주소에서만 지원');return;}
+    if(!api){bridgeStatus('브리지 스크립트 초기화 실패 · 새로고침 필요');return;}
+    if(!api.allowed(location.href)){bridgeStatus('자동 전달은 지정된 HTTPS 테스트 주소에서만 지원');return;}
+    if(typeof globalThis.crypto?.randomUUID!=='function'){bridgeStatus('브라우저의 보안 UUID 기능 미지원 · HTTPS 및 최신 브라우저 확인');return;}
+    bridgeAllowed=true;
     if(!catalog){bridgeStatus('카탈로그 확인 실패 · 자동 수신 불가');return;}
     bridge=api.create({parse:text=>window.HubAfPreview.parse(text,catalog),apply:next=>{request++;applyPreview(next)},idFactory:()=>crypto.randomUUID()});
     $('bridgeOn').onclick=()=>{try{request++;bridge.arm();refreshBridge();bridgeStatus('수신 대기 · 이 탭에서 AF 데이터를 보내세요');}catch{stopBridge();bridgeStatus('수신 활성화 실패');}};
