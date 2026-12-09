@@ -3,6 +3,7 @@
   'use strict';
   const $=id=>document.getElementById(id);
   let catalog=null,catalogRevision=null,result=null,page=0,request=0;
+  let bridge=null,bridgeAllowed=false;
   const size=24;
   const setStatus=s=>{$('status').textContent=s};
   const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
@@ -11,7 +12,7 @@
   const own=v=>v===null?'미확인':v?'보유':'미보유';
   const masks=(v,n)=>v===null?'미확인':Array.from({length:n},(_,i)=>(i+1)+': '+state(!!(v&(1<<i)))).join(' · ');
   const names=['노력','외로움','용감','고집','개구쟁이','대담','온순','무사태평','장난꾸러기','촐랑','겁쟁이','성급','성실','명랑','천진난만','조심','의젓','냉정','수줍음','덜렁','차분','얌전','건방','신중','변덕'];
-  function clear(){request++;result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;$('cards').replaceChildren();$('issues').replaceChildren();$('meta').textContent='';$('metrics').replaceChildren();setStatus(catalog?'준비 완료 · 개인 기록에 저장하지 않음':'카탈로그 확인 필요 · 미매핑으로 검증 가능')}
+  function clear(){stopBridge();request++;result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;$('cards').replaceChildren();$('issues').replaceChildren();$('meta').textContent='';$('metrics').replaceChildren();setStatus(catalog?'준비 완료 · 개인 기록에 저장하지 않음':'카탈로그 확인 필요 · 미매핑으로 검증 가능')}
   function render(){
     if(!result)return;
     const q=$('search').value.trim().toLowerCase(),o=$('ownedFilter').value,m=$('mapFilter').value;
@@ -32,8 +33,8 @@
     if(!rows.length)frag.append(node('p','조건에 맞는 관측 없음','muted'));
     $('cards').replaceChildren(frag);
   }
-  function accept(text){
-    const next=window.HubAfPreview.parse(text,catalog);
+  function accept(text){const next=window.HubAfPreview.parse(text,catalog);applyPreview(next);}
+  function applyPreview(next){
     result=next;page=0;
     $('meta').textContent='AF '+next.afVersion+' · '+next.capturedAt+' (AF 기기 시각) · 카탈로그 '+(catalogRevision?.slice(0,7)??'미확인')+' · 계정 미바인딩 / 수집 범위 미검증';
     const metrics=Object.entries({관측:next.summary.observed,매핑:next.summary.mapped,보유:next.summary.owned,미보유:next.summary.notOwned,미확인:next.summary.unknownOwned});
@@ -44,13 +45,34 @@
     $('result').hidden=false;render();setStatus('검증 완료 · 관측 '+next.rows.length+'종 · 경고 '+next.warnings.length+'건 · 저장/업로드 안 함');
   }
   function failure(e){setStatus('가져오기 실패: '+e.message+(result?' · 이전 미리보기 유지':''))}
-  $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;const id=++request;try{if(f.size>window.HubAfPreview.MAX_BYTES)throw Error('JSON 크기 제한 초과 (2 MiB)');const t=await f.text();if(id===request)accept(t)}catch(e){if(id===request)failure(e)}finally{if(id===request)$('file').value=''}};
-  $('parse').onclick=()=>{request++;try{accept($('paste').value);$('paste').value=''}catch(e){failure(e)}};
+  $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;stopBridge();const id=++request;try{if(f.size>window.HubAfPreview.MAX_BYTES)throw Error('JSON 크기 제한 초과 (2 MiB)');const t=await f.text();if(id===request)accept(t)}catch(e){if(id===request)failure(e)}finally{if(id===request)$('file').value=''}};
+  $('parse').onclick=()=>{stopBridge();request++;try{accept($('paste').value);$('paste').value=''}catch(e){failure(e)}};
   $('clear').onclick=clear;
   for(const id of ['search','ownedFilter','mapFilter'])$(id).addEventListener(id==='search'?'input':'change',()=>{page=0;render()});
   $('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
+
+  const bridgeStatus=s=>{$('bridgeStatus').textContent=s};
+  const emit=(name,data)=>document.dispatchEvent(new CustomEvent(name,{detail:JSON.stringify(data)}));
+  function refreshBridge(){const r=bridge?.ready();$('bridgeOn').disabled=!bridgeAllowed||!catalog||!!r?.enabled;$('bridgeOff').disabled=!r?.enabled;if(r)emit(window.HubAfBridge.EVENTS.ready,r);}
+  function stopBridge(){if(!bridge)return;bridge.disarm();refreshBridge();bridgeStatus('수신 꺼짐 · 미리보기만 유지');}
+  function setupBridge(){
+    const api=window.HubAfBridge;
+    bridgeAllowed=!!api&&api.allowed(location.href)&&typeof crypto?.randomUUID==='function';
+    if(!bridgeAllowed){bridgeStatus('자동 전달은 지정된 HTTPS 테스트 주소에서만 지원');return;}
+    if(!catalog){bridgeStatus('카탈로그 확인 실패 · 자동 수신 불가');return;}
+    bridge=api.create({parse:text=>window.HubAfPreview.parse(text,catalog),apply:next=>{request++;applyPreview(next)},idFactory:()=>crypto.randomUUID()});
+    $('bridgeOn').onclick=()=>{try{bridge.arm();refreshBridge();bridgeStatus('수신 대기 · 이 탭에서 AF 데이터를 보내세요');}catch{stopBridge();bridgeStatus('수신 활성화 실패');}};
+    $('bridgeOff').onclick=stopBridge;
+    const hello=()=>{emit(api.EVENTS.ready,bridge.ready())};
+    const receive=e=>{let raw;try{raw=e.detail}catch{return;}const ack=bridge.receive(raw);if(!ack)return;emit(api.EVENTS.ack,ack);if(bridge.ready().enabled&&ack.receiverId===bridge.ready().receiverId){bridgeStatus(ack.status==='PREVIEW_APPLIED'?'자동 수신 완료 · '+new Date().toLocaleTimeString('ko-KR')+' · Firebase 저장 안 함':ack.status==='DUPLICATE_PREVIEW'?'중복 전송 확인 · 기존 미리보기 유지':'자동 수신 보류 · '+ack.status);}};
+    document.addEventListener(api.EVENTS.hello,hello);document.addEventListener(api.EVENTS.request,receive);
+    window.addEventListener('pagehide',()=>{stopBridge();},{capture:true});
+    window.addEventListener('pageshow',e=>{if(e.persisted)stopBridge()});
+    refreshBridge();
+  }
+
   $('file').disabled=$('parse').disabled=true;
   (async()=>{try{const r=await fetch('af-preview-catalog.json',{credentials:'omit'});if(!r.ok)throw Error('catalog unavailable');const d=await r.json();if(d.revision!=='915fae1ee3b3994f29e72bfd42ce7779100252f8'||Object.keys(d.species??{}).length!==1084)throw Error('catalog revision');catalog=d.species;catalogRevision=d.revision;setStatus('준비 완료 · 1,084종 기준 ID 매핑 · 파일 선택')}
   catch{setStatus('카탈로그 로딩 실패 · 미매핑 상태로 검증 가능')}
-  finally{$('file').disabled=$('parse').disabled=false}})();
+  finally{$('file').disabled=$('parse').disabled=false;setupBridge()}})();
 })();
