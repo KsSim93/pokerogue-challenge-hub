@@ -27,6 +27,7 @@ async function run(){
   const {nodes:n,listeners}=boot();assert.equal(n.file.disabled,false);
   n.paste.value=JSON.stringify(F.unverified);n.parse.onclick();assert.match(n.status.textContent,/구조 검증 성공/);assert.equal(n.result.hidden,false);assert.match(n.count.textContent,/1종/);
   assert.equal(n.statsOverview.children.length,3);assert.equal(n.statsProgress.children.length,8);assert.match(n.statsProgress.children[0].children[2].textContent,/미완료 1/);
+  n.challengeType.value='gen:2';n.challengeType.onchange();assert.match(n.count.textContent,/표시 0종/);n.challengeType.value='gen:1';n.challengeType.onchange();assert.match(n.count.textContent,/표시 1종/);
   n.challengeType.value='fire';n.challengeType.onchange();assert.match(n.count.textContent,/표시 0종/);n.challengeType.value='ground';n.challengeType.onchange();assert.match(n.count.textContent,/표시 1종/);n.usedSpecies.value='DUGTRIO';n.usedApply.onclick();assert.match(n.count.textContent,/표시 0종/);n.usedClear.onclick();assert.match(n.count.textContent,/표시 1종/);n.challengeType.value='';n.challengeType.onchange();
   n.passive.value='yes';n.passive.listeners.change();assert.match(n.count.textContent,/표시 0종/);
   n.filterReset.onclick();assert.match(n.count.textContent,/표시 1종/);
@@ -39,6 +40,6 @@ async function run(){
   let resolve;const delayed=new Promise(r=>{resolve=r});n.file.files=[{size:100,text:()=>delayed}];const reading=n.file.onchange();n.clear.onclick();resolve(JSON.stringify(F.unverified));await reading;assert.equal(n.result.hidden,true);assert.equal(n.baselineClear.disabled,true);assert.equal(n.statsProgress.children.length,0);
   n.paste.value=JSON.stringify(F.unverified);n.parse.onclick();listeners.pagehide();assert.equal(n.result.hidden,true);
   const bad=boot(true).nodes;assert.equal(bad.file.disabled,true);assert.match(bad.status.textContent,/초기화 실패/);
-  console.log('PASS deployed HTML syntax/source, import, coverage baseline, advanced filtering, party add/remove/reset/fit, stats update/clear, challenge filter/exclusion, mode switch, invalid file, delayed clear, pagehide and missing module');
+  console.log('PASS deployed HTML syntax/source, import, coverage baseline, advanced filtering, party add/remove/reset/fit, stats update/clear, type/generation challenge filter/exclusion, mode switch, invalid file, delayed clear, pagehide and missing module');
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
