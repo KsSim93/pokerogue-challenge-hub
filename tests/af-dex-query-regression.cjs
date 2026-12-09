@@ -15,4 +15,5 @@ test('nature exact enum and unknown',()=>{const r=report();assert.equal(Q.query(
 test('dex mode ignores starter filters and distinguishes forms',()=>{const r=report();assert.equal(Q.query(r,{mode:'dex',passive:'yes',forms:'unknown'})[0].speciesId,51);assert.equal(Q.query(r,{mode:'dex',forms:'observed'})[0].speciesId,50);assert.equal(Q.query(r,{mode:'dex',owned:'null'}).length,1)});
 test('warnings only are scope specific',()=>{const r=report();r.warnings.push({scope:'dex',speciesId:50,code:'test'});assert.equal(Q.query(r,{warningsOnly:true}).length,0);assert.equal(Q.query(r,{mode:'dex',warningsOnly:true}).length,1)});
 test('query does not mutate original order',()=>{const r=multi(),before=JSON.stringify(r);Q.query(r,{sort:'candy-desc'});assert.equal(JSON.stringify(r),before)});
+test('exact ID excludes prefix and same-name matches',()=>{const r=report(),a=r.starters[0],b=clone(a);b.speciesId=501;r.starters.push(b);assert.equal(JSON.stringify(ids(Q.query(r,{search:'#50'}))),'[50]');assert.equal(Q.query(r,{search:'50'}).length,2)});
 console.log('총 '+n+'개 통과');
