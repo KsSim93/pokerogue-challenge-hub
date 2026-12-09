@@ -1,0 +1,18 @@
+'use strict';
+const assert=require('node:assert/strict'),P=require('../af-dex-party.js');
+const row=(speciesId,cost,extra={})=>({speciesId,mapped:true,owned:true,displayName:'종 '+speciesId,starterRootId:null,cost:{actualClassic:cost},...extra});
+const report=(starters,warnings=[])=>({starters,warnings});
+let n=0;const test=(name,fn)=>{fn();n++;console.log('PASS '+name)};
+test('empty party',()=>{const p=P.inspect(report([]),[]);assert.equal(p.total,0);assert.equal(p.remaining,10);assert.equal(p.valid,true)});
+test('exact 10 quarter units',()=>{const r=report([row(1,9),row(2,.75),row(3,.25)]);const p=P.inspect(r,[1,2,3]);assert.equal(p.total,10);assert.equal(p.remaining,0);assert.equal(p.valid,true)});
+test('over budget rejected',()=>{const r=report([row(1,10),row(2,.25)]);assert.equal(P.canAdd(r,[1],2),'OVER_BUDGET');assert.equal(P.add(r,[1],2).ids.length,1)});
+test('six maximum',()=>{const r=report(Array.from({length:7},(_,i)=>row(i+1,.25)));assert.equal(P.canAdd(r,[1,2,3,4,5,6],7),'PARTY_FULL');assert.equal(P.inspect(r,[1,2,3,4,5,6,7]).valid,false)});
+test('duplicate species rejected',()=>{const r=report([row(1,2)]);assert.equal(P.canAdd(r,[1],1),'DUPLICATE_SPECIES');assert.equal(P.inspect(r,[1,1]).valid,false)});
+test('unowned and unknown ownership rejected',()=>{const r=report([row(1,1,{owned:false}),row(2,1,{owned:null})]);assert.equal(P.canAdd(r,[],1),'NOT_OWNED');assert.equal(P.canAdd(r,[],2),'OWNERSHIP_UNKNOWN')});
+test('unknown or invalid cost never zero',()=>{const r=report([row(1,null),row(2,0),row(3,.1)]);for(const id of [1,2,3])assert.equal(P.canAdd(r,[],id),'COST_UNKNOWN');assert.equal(P.inspect(r,[1]).total,null)});
+test('unmapped and missing species rejected',()=>{const r=report([row(1,1,{mapped:false})]);assert.equal(P.canAdd(r,[],1),'UNMAPPED');assert.equal(P.canAdd(r,[],2),'UNMAPPED')});
+test('diagnosed cost conflict blocks only corresponding starter',()=>{const r=report([row(1,1),row(2,2)],[{scope:'starter',speciesId:1,code:'CLASSIC_COST_DIFF'},{scope:'dex',speciesId:2,code:'CLASSIC_COST_DIFF'},{scope:'snapshot',code:'GAME_REVISION_UNKNOWN'}]);assert.equal(P.canAdd(r,[],1),'COST_CONFLICT');assert.equal(P.canAdd(r,[],2),null)});
+test('same root is explicit review not proof of legality',()=>{const r=report([row(1,1,{starterRootId:1}),row(2,1,{starterRootId:1})]);const p=P.inspect(r,[1,2]);assert.equal(p.valid,true);assert.ok(p.issues.includes('SHARED_ROOT_REVIEW'))});
+test('add remove do not mutate input',()=>{const r=report([row(1,1),row(2,2)]),ids=[1];const a=P.add(r,ids,2);assert.equal(a.error,null);assert.equal(JSON.stringify(ids),'[1]');assert.equal(JSON.stringify(P.remove(a.ids,1)),'[2]');assert.equal(JSON.stringify(a.ids),'[1,2]')});
+test('existing invalid member blocks new additions',()=>{const r=report([row(1,null),row(2,2)]);assert.equal(P.canAdd(r,[1],2),'COST_UNKNOWN')});
+console.log('총 '+n+'개 통과');
