@@ -1,14 +1,14 @@
 (() => {
   'use strict';
   const $=id=>document.getElementById(id),size=24;
-  let schema=null,catalog=null,result=null,page=0,generation=0;
+  let schema=null,catalog=null,result=null,page=0,generation=0,baseline=null,coverage=null;
   const node=(tag,t,cls)=>{const n=document.createElement(tag);if(t!==undefined)n.textContent=String(t);if(cls)n.className=cls;return n};
   const status=t=>{$('status').textContent=t};
   const val=v=>v===null||v===undefined?'미확인':String(v);
   const flag=(v,yes='해금',no='미해금')=>v===null?'미확인':v?yes:no;
   const names=['노력','외로움','용감','고집','개구쟁이','대담','온순','무사태평','장난꾸러기','촐랑','겁쟁이','성급','성실','명랑','천진난만','조심','의젓','냉정','수줍음','덜렁','차분','얌전','건방','신중','변덕'];
   function metrics(id,entries){$(id).replaceChildren(...entries.map(([k,v])=>{const n=node('div',undefined,'metric');n.append(node('small',k),node('b',val(v)));return n}));}
-  function clear(){generation++;result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;for(const id of ['starterMetrics','dexMetrics','fieldMetrics','warnings','cards'])$(id).replaceChildren();for(const id of ['meta','count','page','warningCount'])$(id).textContent='';status(schema&&catalog?'준비 완료 · 파일 선택':'스키마/카탈로그 확인 필요');}
+  function clear(){generation++;baseline=null;coverage=null;refreshCoverage();result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;for(const id of ['starterMetrics','dexMetrics','fieldMetrics','warnings','cards'])$(id).replaceChildren();for(const id of ['meta','count','page','warningCount'])$(id).textContent='';status(schema&&catalog?'준비 완료 · 파일 선택':'스키마/카탈로그 확인 필요');}
   function render(){
     if(!result)return;const starter=$('mode').value==='starter',key=starter?'owned':'caught',q=$('search').value.trim().toLowerCase(),o=$('owned').value;
     const rows=(starter?result.starters:result.dexSpecies).filter(r=>(o==='all'||String(r[key])===o)&&(!q||[r.displayName,r.catalogKey,r.speciesKey,r.speciesId].some(v=>v!==null&&v!==undefined&&String(v).toLowerCase().includes(q))));
@@ -26,8 +26,23 @@
     }
     if(!rows.length)frag.append(node('p','조건에 맞는 관측 없음','muted'));$('cards').replaceChildren(frag);
   }
+
+  function refreshCoverage(){
+    $('baselineSet').disabled=!coverage;$('baselineClear').disabled=!baseline;
+    $('baselineStatus').textContent=baseline?'기준: AF '+baseline.afVersion+' · '+baseline.capturedAt+' · 관측 가능 여부 비교 전용':'비교 기준 없음';
+    if(!coverage){$('coverageDetails').replaceChildren();return}
+    const table=node('table'),head=node('thead'),hr=node('tr');
+    for(const t of baseline?['필드','기준 확인/대상','현재 확인/대상','신규 확인','확인 소실','공통 비교']:['필드','확인/대상','미확인','제외'])hr.append(node('th',t));
+    head.append(hr);table.append(head);const body=node('tbody');
+    const diffs=baseline?new Map(window.HubAfCoverage.compare(baseline,coverage).map(d=>[d.id,d])):null;
+    for(const r of coverage.entries){const tr=node('tr'),d=diffs?.get(r.id);tr.append(node('td',r.label));const vals=d?[d.before+'/'+d.beforeEligible,d.after+'/'+d.afterEligible,d.gained,d.lost,d.comparable]:[r.known+'/'+(r.known+r.unknown),r.unknown,r.excluded];for(const v of vals)tr.append(node('td',v));body.append(tr)}
+    table.append(body);$('coverageDetails').replaceChildren(table);
+  }
+  $('baselineSet').onclick=()=>{if(!coverage)return;baseline=coverage;refreshCoverage()};
+  $('baselineClear').onclick=()=>{baseline=null;refreshCoverage()};
+
   function accept(text){
-    const parsed=window.HubAfDraft.parse(text,schema),r=window.HubAfDraftReport.inspect(parsed,catalog);result=r;page=0;
+    const parsed=window.HubAfDraft.parse(text,schema),r=window.HubAfDraftReport.inspect(parsed,catalog);result=r;page=0;coverage=window.HubAfCoverage.capture(r);refreshCoverage();
     $('meta').textContent='AF '+r.afVersion+' · '+r.capturedAt+' · '+(r.identity==='unverified'?'계정 미확인':'계정 확인 주장 (검증 안 됨)')+' · '+r.coverage.observedMode+' (전체 범위 검증 안 됨) · 게임 리비전 '+(r.gameRevision?'관측됨':'미확인');
     const stat=(s,yes,no)=>[['관측',s.observed],['ID 매핑',s.mapped],[yes,s.yes],[no,s.no],['미확인',s.unknown]];
     metrics('starterMetrics',stat(r.starterStats,'보유','미보유'));metrics('dexMetrics',stat(r.dexStats,'포획','미포획'));
@@ -42,7 +57,7 @@
   window.addEventListener('pagehide',clear);
   (async()=>{try{
     const [s,c]=await Promise.all(['docs/af-integration/draft.2/snapshot.schema.json','af-preview-catalog.json'].map(async path=>{const r=await fetch(path,{credentials:'omit'});if(!r.ok)throw Error('asset');return r.json()}));
-    if(typeof window.HubAfDraft?.parse!=='function'||typeof window.HubAfDraftReport?.inspect!=='function')throw Error('validator unavailable');
+    if(typeof window.HubAfDraft?.parse!=='function'||typeof window.HubAfDraftReport?.inspect!=='function'||typeof window.HubAfCoverage?.capture!=='function')throw Error('validator unavailable');
     if(s.properties?.contractRevision?.const!=='draft.2'||c.revision!=='915fae1ee3b3994f29e72bfd42ce7779100252f8'||Object.keys(c.species??{}).length!==1084)throw Error('asset revision');
     schema=s;catalog=c.species;$('file').disabled=$('parse').disabled=false;status('준비 완료 · draft.2 구조 검증 · 1,084종 기준 카탈로그');
   }catch{status('스키마/카탈로그 초기화 실패 · 새로고침 필요')}})();
