@@ -1,0 +1,440 @@
+{
+  "note": "Synthetic contract fixtures; verified-local is a test assertion, not proof of account identity.",
+  "unverified": {
+    "schema": "pokerogue.af.dex",
+    "schemaVersion": 1,
+    "contractRevision": "draft.2",
+    "snapshotId": "00000000-0000-4000-8000-000000000001",
+    "capturedAt": "2026-12-09T03:00:00.000Z",
+    "source": {
+      "afVersion": "0.9.3",
+      "gameRevision": null,
+      "environmentId": "authorized-local-example",
+      "deviceId": "00000000-0000-4000-8000-000000000002",
+      "sessionId": "00000000-0000-4000-8000-000000000003",
+      "sequence": 1
+    },
+    "account": {
+      "bindingId": null,
+      "identityStatus": "unverified",
+      "bindingGeneration": null
+    },
+    "baseRevision": null,
+    "coverage": {
+      "mode": "partial",
+      "starterIds": [
+        50
+      ],
+      "dexSpeciesIds": [
+        50,
+        51
+      ],
+      "reason": "synthetic example; other species not observed"
+    },
+    "starters": [
+      {
+        "speciesId": 50,
+        "speciesKey": "DIGLETT",
+        "starterRootId": 50,
+        "owned": true,
+        "candy": 32,
+        "passive": {
+          "unlocked": false,
+          "enabled": false,
+          "requiredCandy": 40
+        },
+        "abilities": [
+          {
+            "slot": 0,
+            "applicable": true,
+            "unlocked": true
+          },
+          {
+            "slot": 1,
+            "applicable": true,
+            "unlocked": false
+          },
+          {
+            "slot": 2,
+            "applicable": true,
+            "unlocked": null
+          }
+        ],
+        "natures": [
+          3,
+          13
+        ],
+        "eggMoves": [
+          {
+            "index": 0,
+            "moveId": null,
+            "unlocked": true
+          },
+          {
+            "index": 1,
+            "moveId": null,
+            "unlocked": false
+          },
+          {
+            "index": 2,
+            "moveId": null,
+            "unlocked": null
+          },
+          {
+            "index": 3,
+            "moveId": null,
+            "unlocked": false
+          }
+        ],
+        "cost": {
+          "base": 2,
+          "actualClassic": 1,
+          "reductionStage": 1,
+          "nextReductionCandy": 60,
+          "reductionCandyByStage": {
+            "first": 25,
+            "second": 60
+          }
+        },
+        "shiny": {
+          "owned": null,
+          "variants": null
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 24,
+          "def": 20,
+          "spatk": 15,
+          "spdef": 23,
+          "spd": null
+        }
+      }
+    ],
+    "dexSpecies": [
+      {
+        "speciesId": 50,
+        "speciesKey": "DIGLETT",
+        "starterRootId": 50,
+        "caught": true,
+        "forms": [
+          {
+            "index": 0,
+            "key": "",
+            "caught": true,
+            "starterSelectable": true,
+            "abilityIds": null
+          }
+        ]
+      },
+      {
+        "speciesId": 51,
+        "speciesKey": "DUGTRIO",
+        "starterRootId": 50,
+        "caught": null,
+        "forms": null
+      }
+    ]
+  },
+  "verified": {
+    "schema": "pokerogue.af.dex",
+    "schemaVersion": 1,
+    "contractRevision": "draft.2",
+    "snapshotId": "00000000-0000-4000-8000-000000000001",
+    "capturedAt": "2026-12-09T03:00:00.000Z",
+    "source": {
+      "afVersion": "0.9.3",
+      "gameRevision": "915fae1ee3b3994f29e72bfd42ce7779100252f8",
+      "environmentId": "authorized-local-example",
+      "deviceId": "00000000-0000-4000-8000-000000000002",
+      "sessionId": "00000000-0000-4000-8000-000000000003",
+      "sequence": 1
+    },
+    "account": {
+      "bindingId": "00000000-0000-4000-8000-000000000004",
+      "identityStatus": "verified-local",
+      "bindingGeneration": 1
+    },
+    "baseRevision": 0,
+    "coverage": {
+      "mode": "partial",
+      "starterIds": [
+        50
+      ],
+      "dexSpeciesIds": [
+        50,
+        51
+      ],
+      "reason": "synthetic example; other species not observed"
+    },
+    "starters": [
+      {
+        "speciesId": 50,
+        "speciesKey": "DIGLETT",
+        "starterRootId": 50,
+        "owned": true,
+        "candy": 32,
+        "passive": {
+          "unlocked": false,
+          "enabled": false,
+          "requiredCandy": 40
+        },
+        "abilities": [
+          {
+            "slot": 0,
+            "applicable": true,
+            "unlocked": true
+          },
+          {
+            "slot": 1,
+            "applicable": true,
+            "unlocked": false
+          },
+          {
+            "slot": 2,
+            "applicable": true,
+            "unlocked": null
+          }
+        ],
+        "natures": [
+          3,
+          13
+        ],
+        "eggMoves": [
+          {
+            "index": 0,
+            "moveId": null,
+            "unlocked": true
+          },
+          {
+            "index": 1,
+            "moveId": null,
+            "unlocked": false
+          },
+          {
+            "index": 2,
+            "moveId": null,
+            "unlocked": null
+          },
+          {
+            "index": 3,
+            "moveId": null,
+            "unlocked": false
+          }
+        ],
+        "cost": {
+          "base": 2,
+          "actualClassic": 1,
+          "reductionStage": 1,
+          "nextReductionCandy": 60,
+          "reductionCandyByStage": {
+            "first": 25,
+            "second": 60
+          }
+        },
+        "shiny": {
+          "owned": null,
+          "variants": null
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 24,
+          "def": 20,
+          "spatk": 15,
+          "spdef": 23,
+          "spd": null
+        }
+      }
+    ],
+    "dexSpecies": [
+      {
+        "speciesId": 50,
+        "speciesKey": "DIGLETT",
+        "starterRootId": 50,
+        "caught": true,
+        "forms": [
+          {
+            "index": 0,
+            "key": "",
+            "caught": true,
+            "starterSelectable": true,
+            "abilityIds": null
+          }
+        ]
+      },
+      {
+        "speciesId": 51,
+        "speciesKey": "DUGTRIO",
+        "starterRootId": 50,
+        "caught": null,
+        "forms": null
+      }
+    ]
+  },
+  "partialNullAndZero": {
+    "schema": "pokerogue.af.dex",
+    "schemaVersion": 1,
+    "contractRevision": "draft.2",
+    "snapshotId": "00000000-0000-4000-8000-000000000001",
+    "capturedAt": "2026-12-09T03:00:00.000Z",
+    "source": {
+      "afVersion": "0.9.3",
+      "gameRevision": "915fae1ee3b3994f29e72bfd42ce7779100252f8",
+      "environmentId": "authorized-local-example",
+      "deviceId": "00000000-0000-4000-8000-000000000002",
+      "sessionId": "00000000-0000-4000-8000-000000000003",
+      "sequence": 1
+    },
+    "account": {
+      "bindingId": "00000000-0000-4000-8000-000000000004",
+      "identityStatus": "verified-local",
+      "bindingGeneration": 1
+    },
+    "baseRevision": 0,
+    "coverage": {
+      "mode": "partial",
+      "starterIds": [
+        50
+      ],
+      "dexSpeciesIds": [
+        50,
+        51
+      ],
+      "reason": "synthetic example; other species not observed"
+    },
+    "starters": [
+      {
+        "speciesId": 50,
+        "speciesKey": "DIGLETT",
+        "starterRootId": 50,
+        "owned": false,
+        "candy": 0,
+        "passive": {
+          "unlocked": null,
+          "enabled": null,
+          "requiredCandy": null
+        },
+        "abilities": [
+          {
+            "slot": 0,
+            "applicable": true,
+            "unlocked": true
+          },
+          {
+            "slot": 1,
+            "applicable": true,
+            "unlocked": false
+          },
+          {
+            "slot": 2,
+            "applicable": true,
+            "unlocked": null
+          }
+        ],
+        "natures": [
+          3,
+          13
+        ],
+        "eggMoves": [
+          {
+            "index": 0,
+            "moveId": null,
+            "unlocked": true
+          },
+          {
+            "index": 1,
+            "moveId": null,
+            "unlocked": false
+          },
+          {
+            "index": 2,
+            "moveId": null,
+            "unlocked": null
+          },
+          {
+            "index": 3,
+            "moveId": null,
+            "unlocked": false
+          }
+        ],
+        "cost": {
+          "base": 2,
+          "actualClassic": 1,
+          "reductionStage": 1,
+          "nextReductionCandy": 60,
+          "reductionCandyByStage": {
+            "first": 25,
+            "second": 60
+          }
+        },
+        "shiny": {
+          "owned": null,
+          "variants": null
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 24,
+          "def": 20,
+          "spatk": 15,
+          "spdef": 23,
+          "spd": null
+        }
+      }
+    ],
+    "dexSpecies": [
+      {
+        "speciesId": 50,
+        "speciesKey": "DIGLETT",
+        "starterRootId": 50,
+        "caught": true,
+        "forms": [
+          {
+            "index": 0,
+            "key": "",
+            "caught": true,
+            "starterSelectable": true,
+            "abilityIds": null
+          }
+        ]
+      },
+      {
+        "speciesId": 51,
+        "speciesKey": "DUGTRIO",
+        "starterRootId": 50,
+        "caught": null,
+        "forms": null
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "duplicate starter",
+      "mutation": "append duplicate starters[0]",
+      "expected": "INVALID"
+    },
+    {
+      "name": "coverage mismatch",
+      "mutation": "coverage.starterIds=[]",
+      "expected": "INVALID"
+    },
+    {
+      "name": "different account",
+      "mutation": "account.bindingId=other UUID",
+      "expected": "PROFILE_MISMATCH"
+    },
+    {
+      "name": "stale base revision",
+      "mutation": "baseRevision differs from context",
+      "expected": "CONFLICT"
+    },
+    {
+      "name": "form key mismatch",
+      "mutation": "dexSpecies[0].forms[0].key differs from runtime catalog",
+      "expected": "CATALOG_REVIEW"
+    },
+    {
+      "name": "classic cost mismatch",
+      "mutation": "starters[0].cost.actualClassic=10",
+      "expected": "CATALOG_REVIEW"
+    }
+  ]
+}
