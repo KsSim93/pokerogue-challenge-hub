@@ -47,8 +47,8 @@
     $('result').hidden=false;render();setStatus('검증 완료 · 관측 '+next.rows.length+'종 · 경고 '+next.warnings.length+'건 · 저장/업로드 안 함');
   }
   function failure(e){setStatus('가져오기 실패: '+e.message+(result?' · 이전 미리보기 유지':''))}
-  $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;stopBridge();const id=++request;try{if(f.size>window.HubAfPreview.MAX_BYTES)throw Error('JSON 크기 제한 초과 (2 MiB)');const t=await f.text();if(id===request)accept(t)}catch(e){if(id===request)failure(e)}finally{if(id===request)$('file').value=''}};
-  $('parse').onclick=()=>{stopBridge();request++;try{accept($('paste').value);$('paste').value=''}catch(e){failure(e)}};
+  $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;stopBridge();profiles?.clearPending();refreshProfiles();const id=++request;try{if(f.size>window.HubAfPreview.MAX_BYTES)throw Error('JSON 크기 제한 초과 (2 MiB)');const t=await f.text();if(id===request)accept(t)}catch(e){if(id===request)failure(e)}finally{if(id===request)$('file').value=''}};
+  $('parse').onclick=()=>{stopBridge();profiles?.clearPending();refreshProfiles();request++;try{accept($('paste').value);$('paste').value=''}catch(e){failure(e)}};
   $('clear').onclick=clear;
   for(const id of ['search','ownedFilter','mapFilter'])$(id).addEventListener(id==='search'?'input':'change',()=>{page=0;render()});
   $('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
@@ -65,7 +65,7 @@
     bridgeAllowed=true;
     if(!catalog){bridgeStatus('카탈로그 확인 실패 · 자동 수신 불가');return;}
     bridge=api.create({parse:text=>window.HubAfPreview.parse(text,catalog),apply:next=>{request++;applyPreview(next)},idFactory:()=>crypto.randomUUID()});
-    $('bridgeOn').onclick=()=>{try{request++;bridge.arm();refreshBridge();bridgeStatus('수신 대기 · 이 탭에서 AF 데이터를 보내세요');}catch{stopBridge();bridgeStatus('수신 활성화 실패');}};
+    $('bridgeOn').onclick=()=>{try{request++;profiles?.clearPending();refreshProfiles();bridge.arm();refreshBridge();bridgeStatus('수신 대기 · 이 탭에서 AF 데이터를 보내세요');}catch{stopBridge();bridgeStatus('수신 활성화 실패');}};
     $('bridgeOff').onclick=stopBridge;
     const hello=()=>{emit(api.EVENTS.ready,bridge.ready())};
     const receive=e=>{let raw;try{raw=e.detail}catch{return;}const ack=bridge.receive(raw);if(!ack)return;emit(api.EVENTS.ack,ack);if(bridge.ready().enabled&&ack.receiverId===bridge.ready().receiverId){bridgeStatus(ack.status==='PREVIEW_APPLIED'?'자동 수신 완료 · '+new Date().toLocaleTimeString('ko-KR')+' · Firebase 저장 안 함':ack.status==='DUPLICATE_PREVIEW'?'중복 전송 확인 · 기존 미리보기 유지':'자동 수신 보류 · '+ack.status);}};
