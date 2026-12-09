@@ -6,13 +6,28 @@
     if(catalog.revision!==base.revision||Object.keys(catalog.species).length!==Object.keys(base.species).length)throw Error('type catalog revision');
     const validTypes=ts=>Array.isArray(ts)&&ts.length>=1&&ts.length<=2&&ts.every(t=>types.includes(t));
     for(const [id,r] of Object.entries(catalog.species)){
-      if(!base.species[id]||!base.species[r.root]||!validTypes(r.types)||!Array.isArray(r.forms)||!r.forms.every((f,i)=>f.i===i&&validTypes(f.types)&&typeof f.selectable==='boolean')||!Array.isArray(r.evolutions)||!r.evolutions.every(e=>base.species[e]))throw Error('type catalog row '+id);
+      if(!base.species[id]||!base.species[r.root]||!Number.isInteger(r.generation)||r.generation<1||r.generation>9||!validTypes(r.types)||!Array.isArray(r.forms)||!r.forms.every((f,i)=>f.i===i&&validTypes(f.types)&&typeof f.selectable==='boolean')||!Array.isArray(r.evolutions)||!r.evolutions.every(e=>base.species[e]))throw Error('type catalog row '+id);
     }
     return catalog.species;
   }
   function classification(db,id,type){
     const r=db[id];if(!r)return {kind:'unknown',matches:[]};
     if(!type)return {kind:'all',matches:[]};
+    const gen=/^gen:([1-9])$/.exec(type);
+    if(gen){
+      const generation=Number(gen[1]),visited=new Set([id]),todo=[...r.evolutions],matches=[],other=[];
+      while(todo.length){
+        const n=todo.pop();if(visited.has(n))continue;visited.add(n);
+        const x=db[n];if(!x)continue;
+        (x.generation===generation?matches:other).push(n);
+        todo.push(...x.evolutions);
+      }
+      const evolutionReview=other.sort((a,b)=>a-b);
+      if(r.generation===generation)return {kind:'direct',matches:[id],evolutionReview};
+      if(matches.length)return {kind:'evolution',matches:matches.sort((a,b)=>a-b),evolutionReview};
+      return {kind:'none',matches:[]};
+    }
+    if(!types.includes(type))return {kind:'unknown',matches:[]};
     const base=x=>(x.forms[0]?.types??x.types).includes(type);
     if(base(r))return {kind:'direct',matches:[id],formReview:r.forms.length>0};
     // Form-only candidates need explicit game confirmation; do not treat Mega/Gmax or alternate forms as an initial anchor.
