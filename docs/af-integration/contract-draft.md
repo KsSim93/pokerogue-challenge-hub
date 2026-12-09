@@ -1,6 +1,21 @@
 # AF ↔ Challenge HUB 연동 계약 초안 (v1.0-draft.1)
 
-상태: **협의용 / 미확정 / 구현 전**. HUB v1.2와 AF v0.9.3에서 동일한 계약을 사용하도록 검토한다. 이번 PR은 문서 및 예시만 추가하며 운영 사이트, Firebase 규칙, AF 실행 코드는 변경하지 않는다.
+상태: **협의용 / 미확정 / 구현 전**. HUB v1.2와 AF v0.9.3에서 동일한 계약을 사용하도록 검토한다. 이번 PR은 AF 0.9.3 미리보기 수신기 및 검증 화면과 최종 계약 제안을 추가하며 운영 사이트, Firebase 규칙, AF 실행 코드는 변경하지 않는다.
+
+## 0. AF 0.9.3 실제 초안 수신 (2026-12-09)
+
+AF PR #56에서 구현한 `schemaVersion: 1, kind: "af-inventory-preview", source: "pokerogue-af", accountBinding: null, coverage: "unverified", rows: []` 형식을 별도 호환 입력으로 수신한다. 현재 **미리보기 전용**이며 아래 2절의 최종 계약 제안과 다른 형식이다. 같은 version 숫자라도 kind/schema 식별자로 구분한다.
+
+- [실제 형식 가상 예시](af-preview.example.json)
+- 수신 함수 `HubAfPreview.parse(jsonText, catalog)`: 순수 검증기, 결과 `{schemaVersion, kind, afVersion, capturedAt, coverage, rows, warnings, summary}`. 실패 시 예외, 성공 시에도 메모리 내 미리보기만 표시한다.
+- `af-preview.html` 수동 파일/붙여넣기, 검증 오류 시 이전 미리보기 유지, 미확인/미보유 필터, ID/폼 키 검색. 새로고침·탭 종료 시 데이터 소멸. Firebase/LocalStorage/IndexedDB 쓰기, 자동 계정 귀속, 게임 페이지 수신 리스너 없음.
+- 공개 고정 카탈로그 1,084종/스타터 572종 역매핑. 미매핑·비스타터·코스트/비트 모순은 경고, ID 중복·범위 위반·지원되지 않는 kind/version·추가 필드는 거부. 관측된 행 기준 요약이며 전체 계정 보유율이 아니다.
+- 미리보기에서 abilityMask/eggMoveMask는 슬롯 관측값으로만 표시. caughtAttr는 원본 십진 문자열을 보존하되 폼/이로치 조합은 추정 금지.
+- AF 측 currentCost는 게임 API 결과이며 챌린지 보정 가능성이 있어 현재는 관측값/비교 경고로만 사용. 패시브 활성 상태와 슬롯 보유 의미 검증 필요. AF의 1차 구현은 3번 클래식 런에만 허용되므로 HUB는 해당 수집 제한을 변경하지 않는다.
+- **최종 제안과의 차이:** 계정/기기/세션 식별자, snapshotId 및 revision, gameRevision, 명시적 관측 범위, 폼·진화 별도 기록, 알기술 실제 ID, 특성 applicable, 정확한 코스트/비용의 출처는 후속 협의 대상. 미리보기 파일에는 추가하지 않아도 된다.
+
+### 검증
+V8 모의 실행에서 27개 검증 통과(TextEncoder UTF-8 길이 스텁 사용), 신규 JS 및 기존 inline/sync JS 문법 컴파일, UI DOM ID 참조 확인. 기존 index는 미리보기 링크 외 동일, sync.js 및 firestore.rules는 main과 동일. 실제 Node 런타임, PC/Android Firefox, AF 실제 내보내기 파일, Firebase 동기화 실기기 회귀는 미수행. 운영 배포/머지 보류. 재현: `node tests/af-preview-regression.cjs`.
 
 ## 1. 기준과 범위
 
