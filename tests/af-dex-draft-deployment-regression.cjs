@@ -3,29 +3,31 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('nod
 const html=fs.readFileSync(process.argv[2]||'preview/v1.2/draft2.html','utf8');
 const F=require('../docs/af-integration/draft.2/fixtures.json');
 const blocks=[...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
-assert.equal(blocks.length,9);assert.match(html,/connect-src 'none'/);
-assert.equal(blocks[2][2],fs.readFileSync('af-dex-draft-validator.js','utf8'));
-assert.equal(blocks[3][2],fs.readFileSync('af-dex-draft-report.js','utf8'));
-assert.equal(blocks[4][2],fs.readFileSync('af-dex-coverage.js','utf8'));
-assert.equal(blocks[5][2],fs.readFileSync('af-dex-query.js','utf8'));
-assert.equal(blocks[6][2],fs.readFileSync('af-dex-party.js','utf8'));
-assert.equal(blocks[7][2],fs.readFileSync('af-dex-stats.js','utf8'));
-for(const m of blocks.slice(2))new vm.Script(m[2]);
+assert.equal(blocks.length,11);assert.match(html,/connect-src 'none'/);
+assert.equal(blocks[3][2],fs.readFileSync('af-dex-draft-validator.js','utf8'));
+assert.equal(blocks[4][2],fs.readFileSync('af-dex-draft-report.js','utf8'));
+assert.equal(blocks[5][2],fs.readFileSync('af-dex-coverage.js','utf8'));
+assert.equal(blocks[6][2],fs.readFileSync('af-dex-query.js','utf8'));
+assert.equal(blocks[7][2],fs.readFileSync('af-dex-party.js','utf8'));
+assert.equal(blocks[8][2],fs.readFileSync('af-dex-stats.js','utf8'));
+assert.equal(blocks[9][2],fs.readFileSync('af-dex-challenge.js','utf8'));
+for(const m of blocks.slice(3))new vm.Script(m[2]);
 const el=()=>({value:'',textContent:'',hidden:false,disabled:false,checked:false,style:{},options:[],files:[],children:[],listeners:{},setAttribute(k,v){this[k]=v},append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},addEventListener(k,f){this.listeners[k]=f}});
 function boot(skipValidator=false){
   const nodes=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],el()]));
-  nodes['embedded-schema'].textContent=blocks[0][2];nodes['embedded-catalog'].textContent=blocks[1][2];
+  nodes['embedded-schema'].textContent=blocks[0][2];nodes['embedded-catalog'].textContent=blocks[1][2];nodes['embedded-type-catalog'].textContent=blocks[2][2];nodes.challengeScope.value='all';
   nodes.file.disabled=nodes.parse.disabled=true;nodes.result.hidden=true;nodes.mode.value='starter';nodes.owned.value='all';
   for(const id of ['mapped','passive','hidden','egg','nature','shiny','cost','forms'])nodes[id].value='all';nodes.sort.value='id';
   const listeners={};const g={TextEncoder,document:{getElementById:id=>nodes[id],createElement:el,createDocumentFragment:el},addEventListener:(k,f)=>{listeners[k]=f}};g.window=g;
   vm.createContext(g);
-  for(const m of blocks.slice(skipValidator?3:2))vm.runInContext(m[2],g);
+  for(const m of blocks.slice(skipValidator?4:3))vm.runInContext(m[2],g);
   return {nodes,listeners};
 }
 async function run(){
   const {nodes:n,listeners}=boot();assert.equal(n.file.disabled,false);
   n.paste.value=JSON.stringify(F.unverified);n.parse.onclick();assert.match(n.status.textContent,/구조 검증 성공/);assert.equal(n.result.hidden,false);assert.match(n.count.textContent,/1종/);
   assert.equal(n.statsOverview.children.length,3);assert.equal(n.statsProgress.children.length,8);assert.match(n.statsProgress.children[0].children[2].textContent,/미완료 1/);
+  n.challengeType.value='fire';n.challengeType.onchange();assert.match(n.count.textContent,/표시 0종/);n.challengeType.value='ground';n.challengeType.onchange();assert.match(n.count.textContent,/표시 1종/);n.usedSpecies.value='DUGTRIO';n.usedApply.onclick();assert.match(n.count.textContent,/표시 0종/);n.usedClear.onclick();assert.match(n.count.textContent,/표시 1종/);n.challengeType.value='';n.challengeType.onchange();
   n.passive.value='yes';n.passive.listeners.change();assert.match(n.count.textContent,/표시 0종/);
   n.filterReset.onclick();assert.match(n.count.textContent,/표시 1종/);
   const card=n.cards.children[0].children[0],add=card.children.find(x=>x.textContent==='파티에 추가');assert.ok(add);add.onclick();assert.equal(n.partyClear.disabled,false);assert.equal(n.partyMembers.children.length,1);n.partyFit.checked=true;n.partyFit.onchange();assert.match(n.count.textContent,/표시 0종/);n.partyClear.onclick();assert.match(n.count.textContent,/표시 1종/);n.partyFit.checked=false;n.partyFit.onchange();n.cards.children[0].children[0].children.find(x=>x.textContent==='파티에 추가').onclick();
@@ -37,6 +39,6 @@ async function run(){
   let resolve;const delayed=new Promise(r=>{resolve=r});n.file.files=[{size:100,text:()=>delayed}];const reading=n.file.onchange();n.clear.onclick();resolve(JSON.stringify(F.unverified));await reading;assert.equal(n.result.hidden,true);assert.equal(n.baselineClear.disabled,true);assert.equal(n.statsProgress.children.length,0);
   n.paste.value=JSON.stringify(F.unverified);n.parse.onclick();listeners.pagehide();assert.equal(n.result.hidden,true);
   const bad=boot(true).nodes;assert.equal(bad.file.disabled,true);assert.match(bad.status.textContent,/초기화 실패/);
-  console.log('PASS deployed HTML syntax/source, import, coverage baseline, advanced filtering, party add/remove/reset/fit, stats update/clear, mode switch, invalid file, delayed clear, pagehide and missing module');
+  console.log('PASS deployed HTML syntax/source, import, coverage baseline, advanced filtering, party add/remove/reset/fit, stats update/clear, challenge filter/exclusion, mode switch, invalid file, delayed clear, pagehide and missing module');
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
