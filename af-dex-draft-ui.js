@@ -127,11 +127,11 @@
     $('farmStatus').textContent='후보 '+f.rows.length+'종 (참고 '+f.rows.filter(x=>x.source==='reference').length+'종) · 완료 '+f.complete+' · 미확인 '+f.unknown+' · 해당 없음 '+f.notApplicable+' · 보유/매핑 제외 '+f.excluded+(f.referenceBlocked?' · 게임 리비전 불일치로 참고 가격 차단':'');
     $('farmPage').textContent=(farmPage+1)+' / '+pages;$('farmPrev').disabled=farmPage===0;$('farmNext').disabled=farmPage>=pages-1;
     $('farmRows').replaceChildren(...f.rows.slice(farmPage*12,(farmPage+1)*12).map(r=>{
-      const el=node('article',undefined,'mon'),b=node('button','개별 도감에서 보기');el.append(node('h3',r.name),node('small','#'+r.id+' · '+r.detail),node('p','보유 사탕 '+val(r.candy)));
+      const el=node('article',undefined,'mon'),b=node('button','개별 도감 검색');el.append(node('h3',r.name),node('small','#'+r.id+' · '+r.detail),node('p','보유 사탕 '+val(r.candy)));
       if(goal==='passive'||goal==='discount')el.append(node('p',(r.source==='reference'?'참고 예상 부족 사탕 ':'관측 필요량 기준 부족 사탕 ')+r.missing+' / 필요 '+r.required,r.source==='reference'?'warning':'success'));
       if(goal==='egg')el.append(node('small','미해금 슬롯 적은 순'));
       if(goal==='hidden')el.append(node('small','보유 사탕 많은 순 · 해금 소요량 순위 아님'));
-      b.onclick=()=>{$('mode').value='starter';$('filterReset').onclick();$('partyFit').checked=false;$('challengeType').value='';$('challengeScope').value='all';$('search').value=String(r.id);page=0;refreshParty();render();$('dexPanel').scrollIntoView?.({block:'start'})};
+      b.onclick=()=>{$('mode').value='starter';$('filterReset').onclick();$('search').value='#'+r.id;page=0;render();$('dexPanel').scrollIntoView?.({block:'start'})};
       el.append(b);return el
     }));
     if(!f.rows.length)$('farmRows').append(node('p','현재 조건에서 추천 가능한 관측값 없음. 미확인 가격은 참고 가격 옵션으로 별도 조회할 수 있습니다.','muted'));
