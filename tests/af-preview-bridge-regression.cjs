@@ -1,0 +1,26 @@
+'use strict';
+const B=require('../af-preview-bridge.js'),V=require('../af-preview-validator.js'),C=require('../af-preview-catalog.json').species,F=require('../docs/af-integration/bridge-preview-request.example.json');
+let n=0;const ok=x=>{if(!x)throw Error('assertion failed')};function test(name,f){f();n++;console.log('PASS '+name)}
+const clone=x=>JSON.parse(JSON.stringify(x));
+const fresh=()=>{let applied=[];let ids=0;let b=B.create({parse:t=>V.parse(t,C),apply:p=>applied.push(p),idFactory:()=>ids++===0?F.receiverId:'00000000-0000-4000-8000-000000000099',now:()=>Date.parse('2026-12-09T03:00:00Z')});return{b,applied}};
+const req=(over={})=>JSON.stringify({...F,...over});
+const send=(b,over)=>b.receive(req(over));
+const second={requestId:'00000000-0000-4000-8000-000000000005',snapshotId:'00000000-0000-4000-8000-000000000006',sequence:2};
+test('정확한 URL만 허용',()=>{ok(B.allowed('https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/'));ok(B.allowed('https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/index.html'));ok(!B.allowed('https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/?x=1'));ok(!B.allowed('https://evil.example/preview/v1.2/'))});
+test('초기 수신 꺼짐',()=>{let{b,applied}=fresh();ok(send(b).status==='NOT_ARMED'&&!applied.length)});
+test('옵트인과 ACK',()=>{let{b,applied}=fresh();ok(b.arm().enabled);let a=send(b);ok(a.status==='PREVIEW_APPLIED'&&a.cloudCommitted===false&&a.requestId===F.requestId&&a.snapshotId===F.snapshotId&&applied.length===1)});
+test('동일 재시도 멱등',()=>{let{b,applied}=fresh();b.arm();send(b);ok(send(b).status==='DUPLICATE_PREVIEW'&&applied.length===1)});
+test('동일 sequence 변조 거부',()=>{let{b}=fresh();b.arm();send(b);ok(send(b,{payload:F.payload+' '}).status==='CONFLICT')});
+test('후속 sequence 및 이전 값 차단',()=>{let{b,applied}=fresh();b.arm();send(b);ok(send(b,second).status==='PREVIEW_APPLIED');ok(send(b).status==='STALE'&&applied.length===2)});
+test('이전 ID 재사용 차단',()=>{let{b}=fresh();b.arm();send(b);ok(send(b,{...second,snapshotId:F.snapshotId}).status==='CONFLICT')});
+test('다른 sender 세션 차단',()=>{let{b}=fresh();b.arm();send(b);ok(send(b,{...second,senderSessionId:second.snapshotId}).status==='SESSION_MISMATCH')});
+test('재연결 이전 receiver 무효',()=>{let{b}=fresh();b.arm();send(b);b.disarm();ok(send(b).status==='NOT_ARMED');b.arm();ok(send(b).status==='NOT_ARMED')});
+test('잘못된 외피 무시',()=>{let{b}=fresh();b.arm();ok(b.receive('{')===null&&send(b,{token:'synthetic'})===null&&send(b,{sequence:0})===null)});
+test('잘못된 payload 거부 후 정상 허용',()=>{let{b,applied}=fresh();b.arm();ok(send(b,{payload:'{}'}).status==='VALIDATION_FAILED');ok(!applied.length&&send(b).status==='PREVIEW_APPLIED')});
+test('ID 매핑 경고 자동 반영 차단',()=>{let{b,applied}=fresh();b.arm();let p=JSON.parse(F.payload);p.rows[0].speciesId=999999;ok(send(b,{payload:JSON.stringify(p)}).status==='VALIDATION_WARNING'&&!applied.length)});
+test('미래 시각 차단',()=>{let{b}=fresh();b.arm();let p=JSON.parse(F.payload);p.capturedAt='2027-01-01T00:00:00.000Z';ok(send(b,{payload:JSON.stringify(p)}).status==='STALE')});
+test('시간 역행 차단',()=>{let{b}=fresh();b.arm();send(b);let p=JSON.parse(F.payload);p.capturedAt='2026-12-07T12:00:00.000Z';ok(send(b,{...second,payload:JSON.stringify(p)}).status==='STALE')});
+test('사탕 감소 및 null 유지',()=>{let{b,applied}=fresh();b.arm();send(b);let p=JSON.parse(F.payload);p.rows[0].candy=0;ok(send(b,{...second,payload:JSON.stringify(p)}).status==='PREVIEW_APPLIED'&&applied[1].rows[0].candy===0&&applied[1].rows[1].owned===null)});
+test('payload 제한',()=>{let{b}=fresh();b.arm();ok(send(b,{payload:'a'.repeat(2097153)})===null)});
+test('ACK에 민감값이나 저장 성공 없음',()=>{let{b}=fresh();b.arm();let a=send(b);ok(Object.keys(a).sort().join(',')==='cloudCommitted,protocol,receiverId,requestId,senderSessionId,sequence,snapshotId,status,version'&&a.cloudCommitted===false)});
+console.log('총 '+n+'개 통과');
