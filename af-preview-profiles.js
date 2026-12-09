@@ -17,7 +17,7 @@
       if(!label||[...label].length>40||profiles.size>=5)throw Error('프로필 이름 1~40자 · 최대 5개');
       if([...profiles.values()].some(p=>p.name===label))throw Error('같은 이름의 프로필 존재');
       const id=idFactory();if(!uuid(id)||profiles.has(id))throw Error('프로필 ID 오류');
-      profiles.set(id,{id,name:label,revision:0,snapshot:null,canonical:null,delta:null});select(id);return id;
+      profiles.set(id,{id,name:label,revision:0,snapshot:null,canonical:null,delta:null,lastSeenAt:null});select(id);return id;
     }
     function list(){return {active,generation,profiles:[...profiles.values()].map(({id,name,revision,snapshot,delta})=>({id,name,revision,capturedAt:snapshot?.capturedAt??null,observed:snapshot?.summary.observed??null,delta:delta&&copy(delta)})),pending:pending?{generation:pending.generation,capturedAt:pending.snapshot.capturedAt,observed:pending.snapshot.summary.observed}:null};}
     function clearPending(){pending=null;}
@@ -42,10 +42,10 @@
       if(!q||!active||q.generation!==generation||q.generation!==expectedGeneration||q.profileId!==active)return 'STALE_APPROVAL';
       const p=profiles.get(active);if(p.revision!==q.baseRevision)return 'CONFLICT';
       const s=q.snapshot,content=canonical(s);
-      if(p.snapshot&&Date.parse(s.capturedAt)<Date.parse(p.snapshot.capturedAt))return 'STALE';
-      if(p.snapshot&&s.capturedAt===p.snapshot.capturedAt&&content!==p.canonical)return 'CONFLICT';
-      if(content===p.canonical)return 'UNCHANGED';
-      const delta=compare(p.snapshot,s);p.snapshot=s;p.canonical=content;p.revision++;p.delta=delta;return 'APPROVED_IN_MEMORY';
+      if(p.lastSeenAt&&Date.parse(s.capturedAt)<Date.parse(p.lastSeenAt))return 'STALE';
+      if(p.lastSeenAt&&s.capturedAt===p.lastSeenAt&&content!==p.canonical)return 'CONFLICT';
+      if(content===p.canonical){p.lastSeenAt=s.capturedAt;return 'UNCHANGED';}
+      const delta=compare(p.snapshot,s);p.snapshot=s;p.lastSeenAt=s.capturedAt;p.canonical=content;p.revision++;p.delta=delta;return 'APPROVED_IN_MEMORY';
     }
     function saved(){const x=profiles.get(active)?.snapshot;return x?copy(x):null;}
     function reset(){profiles.clear();active=null;generation++;pending=null;}
