@@ -4,7 +4,7 @@
   const EVENTS=Object.freeze({hello:'pokerogue-hub:af-preview:hello:v1',ready:'pokerogue-hub:af-preview:ready:v1',request:'pokerogue-hub:af-preview:request:v1',ack:'pokerogue-hub:af-preview:ack:v1'});
   const PROTOCOL='pokerogue.af.preview.bridge',MAX=3*1024*1024,MAX_PAYLOAD=2*1024*1024;
   const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
-  const allowed=url=>['https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/','https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/index.html'].includes(url);
+  const allowed=url=>typeof url==='string'&&/^https:\/\/kssim93\.github\.io\/pokerogue-challenge-hub\/preview\/v1\.2\/(?:index\.html)?(?:[?#][^\r\n]*)?$/.test(url);
   const exact=(o,keys)=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(o,k));
   function decode(raw){
     if(typeof raw!=='string'||raw.length>MAX||new TextEncoder().encode(raw).length>MAX)return null;
