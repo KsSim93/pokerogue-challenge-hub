@@ -4,6 +4,7 @@
   const $=id=>document.getElementById(id);
   let catalog=null,catalogRevision=null,result=null,page=0,request=0;
   let bridge=null,bridgeAllowed=false;
+  let profiles=null;
   const size=24;
   const setStatus=s=>{$('status').textContent=s};
   const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
@@ -12,7 +13,7 @@
   const own=v=>v===null?'미확인':v?'보유':'미보유';
   const masks=(v,n)=>v===null?'미확인':Array.from({length:n},(_,i)=>(i+1)+': '+state(!!(v&(1<<i)))).join(' · ');
   const names=['노력','외로움','용감','고집','개구쟁이','대담','온순','무사태평','장난꾸러기','촐랑','겁쟁이','성급','성실','명랑','천진난만','조심','의젓','냉정','수줍음','덜렁','차분','얌전','건방','신중','변덕'];
-  function clear(){stopBridge();request++;result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;$('cards').replaceChildren();$('issues').replaceChildren();$('meta').textContent='';$('metrics').replaceChildren();setStatus(catalog?'준비 완료 · 개인 기록에 저장하지 않음':'카탈로그 확인 필요 · 미매핑으로 검증 가능')}
+  function clear(){stopBridge();profiles?.clearPending();refreshProfiles();request++;result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;$('cards').replaceChildren();$('issues').replaceChildren();$('meta').textContent='';$('metrics').replaceChildren();setStatus(catalog?'준비 완료 · 개인 기록에 저장하지 않음':'카탈로그 확인 필요 · 미매핑으로 검증 가능')}
   function render(){
     if(!result)return;
     const q=$('search').value.trim().toLowerCase(),o=$('ownedFilter').value,m=$('mapFilter').value;
@@ -34,7 +35,8 @@
     $('cards').replaceChildren(frag);
   }
   function accept(text){const next=window.HubAfPreview.parse(text,catalog);applyPreview(next);}
-  function applyPreview(next){
+  function applyPreview(next,stage=true){
+    if(stage&&profiles){const status=profiles.stage(next);refreshProfiles();profileStatus(status==='APPROVAL_REQUIRED'?'새 데이터 · 프로필 확인 후 승인 필요':status==='REVIEW_REQUIRED'?'경고 또는 매핑 문제 · 프로필 반영 불가':'프로필 미선택 · 미리보기만 표시');}
     result=next;page=0;
     $('meta').textContent='AF '+next.afVersion+' · '+next.capturedAt+' (AF 기기 시각) · 카탈로그 '+(catalogRevision?.slice(0,7)??'미확인')+' · 계정 미바인딩 / 수집 범위 미검증';
     const metrics=Object.entries({관측:next.summary.observed,매핑:next.summary.mapped,보유:next.summary.owned,미보유:next.summary.notOwned,미확인:next.summary.unknownOwned});
@@ -73,6 +75,33 @@
     refreshBridge();
   }
 
+
+  const profileStatus=s=>{$('profileStatus').textContent=s};
+  function refreshProfiles(){
+    if(!profiles)return;
+    const x=profiles.list(),p=x.profiles.find(p=>p.id===x.active);
+    $('profileSelect').replaceChildren(...(x.profiles.length?x.profiles.map(p=>{const opt=node('option',p.name);opt.value=p.id;return opt}):[node('option','프로필 없음')]));
+    if(p)$('profileSelect').value=p.id;
+    $('profileSelect').disabled=!x.profiles.length;$('profileAdd').disabled=x.profiles.length>=5;$('profileReset').disabled=!x.profiles.length;
+    $('profileMeta').textContent=p?p.name+' · 승인 리비전 '+p.revision+' · '+(p.observed===null?'아직 반영 없음':p.observed+'종 · '+p.capturedAt):'프로필 없음';
+    $('profilePending').textContent=x.pending?'승인 대기: '+x.pending.observed+'종 · '+x.pending.capturedAt:'승인 대기 데이터 없음';
+    $('profileConfirm').checked=false;$('profileConfirm').disabled=!x.pending;$('profileApprove').disabled=true;$('profileView').disabled=!p?.revision;
+    const d=p?.delta;$('profileDelta').textContent=d?'최근 반영 변화: 신규 관측 '+d.added+'종 · 변경 '+d.changed+'종 · 사탕 증가 '+d.candyIncrease+'종 / 감소 '+d.candyDecrease+'종 · 패시브 해금 '+d.passiveUnlocked+'종 · 이번 미관측 '+d.notObserved+'종 · 미확인 전환 '+d.unknownFields+'필드':'';
+  }
+  function setupProfiles(){
+    if(!window.HubAfProfiles||typeof globalThis.crypto?.randomUUID!=='function'){profileStatus('프로필 초기화 실패 · UUID 지원 확인');return}
+    profiles=window.HubAfProfiles.create(()=>crypto.randomUUID());
+    $('profileAdd').onclick=()=>{try{profiles.add($('profileName').value);$('profileName').value='';clear();profileStatus('새 프로필 생성 · 다시 수신 켜기 후 새 데이터 보내기');}catch(e){profileStatus(e.message)}};
+    $('profileSelect').onchange=()=>{try{profiles.select($('profileSelect').value);clear();profileStatus('프로필 변경 · 이전 수신 및 승인 대기 무효화 · 다시 수신 켜기');}catch(e){profileStatus(e.message)}};
+    $('profileConfirm').onchange=()=>{$('profileApprove').disabled=!$('profileConfirm').checked||!profiles.list().pending};
+    $('profileApprove').onclick=()=>{if(!$('profileConfirm').checked)return;const x=profiles.list();const status=profiles.approve(x.pending?.generation);refreshProfiles();profileStatus(({APPROVED_IN_MEMORY:'승인 완료 · 현재 탭 메모리에만 반영',UNCHANGED:'변경 없음 · 기존 리비전 유지',STALE:'이전 수집 시각 · 반영 거부',CONFLICT:'동일 시각 다른 데이터 또는 리비전 충돌 · 반영 거부'})[status]??'승인 만료 · 새 데이터 필요');};
+    $('profileView').onclick=()=>{const x=profiles.saved();if(!x)return;stopBridge();profiles.clearPending();refreshProfiles();applyPreview(x,false);profileStatus('승인된 도감 표시 · 자동 수신 꺼짐');};
+    $('profileReset').onclick=()=>{if(!confirm('탭 안의 모든 테스트 프로필과 승인된 도감을 지울까요?'))return;profiles.reset();clear();profileStatus('모든 테스트 프로필 초기화 완료');};
+    window.addEventListener('pagehide',()=>{profiles.reset();clear();profileStatus('페이지 이탈 · 테스트 프로필 초기화');});
+    refreshProfiles();
+  }
+
+  setupProfiles();
   $('file').disabled=$('parse').disabled=true;
   (async()=>{try{const r=await fetch('af-preview-catalog.json',{credentials:'omit'});if(!r.ok)throw Error('catalog unavailable');const d=await r.json();if(d.revision!=='915fae1ee3b3994f29e72bfd42ce7779100252f8'||Object.keys(d.species??{}).length!==1084)throw Error('catalog revision');catalog=d.species;catalogRevision=d.revision;setStatus('준비 완료 · 1,084종 기준 ID 매핑 · 파일 선택')}
   catch{setStatus('카탈로그 로딩 실패 · 미매핑 상태로 검증 가능')}
