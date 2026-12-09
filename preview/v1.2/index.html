@@ -264,7 +264,7 @@
     $('profileSelect').onchange=()=>{try{profiles.select($('profileSelect').value);clear();profileStatus('프로필 변경 · 이전 수신 및 승인 대기 무효화 · 다시 수신 켜기');}catch(e){profileStatus(e.message)}};
     $('profileConfirm').onchange=()=>{$('profileApprove').disabled=!$('profileConfirm').checked||!profiles.list().pending};
     $('profileApprove').onclick=()=>{if(!$('profileConfirm').checked)return;const x=profiles.list();const status=profiles.approve(x.pending?.generation);refreshProfiles();profileStatus(({APPROVED_IN_MEMORY:'승인 완료 · 현재 탭 메모리에만 반영',UNCHANGED:'변경 없음 · 기존 리비전 유지',STALE:'이전 수집 시각 · 반영 거부',CONFLICT:'동일 시각 다른 데이터 또는 리비전 충돌 · 반영 거부'})[status]??'승인 만료 · 새 데이터 필요');};
-    $('profileView').onclick=()=>{const x=profiles.saved();if(!x)return;stopBridge();profiles.clearPending();refreshProfiles();applyPreview(x,false);profileStatus('승인된 도감 표시 · 자동 수신 꺼짐');};
+    $('profileView').onclick=()=>{const x=profiles.saved();if(!x)return;request++;$('file').value='';stopBridge();profiles.clearPending();refreshProfiles();applyPreview(x,false);profileStatus('승인된 도감 표시 · 자동 수신 꺼짐');};
     $('profileReset').onclick=()=>{if(!confirm('탭 안의 모든 테스트 프로필과 승인된 도감을 지울까요?'))return;profiles.reset();clear();profileStatus('모든 테스트 프로필 초기화 완료');};
     window.addEventListener('pagehide',()=>{profiles.reset();clear();profileStatus('페이지 이탈 · 테스트 프로필 초기화');});
     refreshProfiles();
