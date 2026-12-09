@@ -1,0 +1,13 @@
+'use strict';
+const assert=require('node:assert/strict'),R=require('../af-dex-records.js'),C=require('../af-dex-challenge.js'),T=require('../af-challenge-type-catalog.json'),K=require('../af-preview-catalog.json');
+const db=C.validate(T,K),record=(challenges={},gens={})=>({challenges,gens,owned:[],team:[]}),parse=r=>R.parse(JSON.stringify(r),db,K.species,C.exclusions);
+let n=0;const test=(name,fn)=>{fn();n++;console.log('PASS '+name)};
+test('only completed type and gen records',()=>{const x=parse(record({grass:{done:true,party:'이상해꽃'},water:{done:false,party:'거북왕'},fire:{done:'true',party:'리자몽'}},{1:{done:true,party:'DUGTRIO'}}));assert.equal(x.entries.length,2);assert.equal(x.roots.has(1),true);assert.equal(x.roots.has(50),true);assert.equal(x.roots.has(7),false);assert.equal(x.roots.has(4),false)});
+test('separators, duplicates and unresolved exact tokens',()=>{const x=parse(record({grass:{done:true,party:'이상해꽃 / 이상해씨 · #6\n이상해, 99999999'}}));assert.equal(x.roots.size,2);assert.equal(x.unresolved.length,2);assert.equal(x.entries[0].matched.length,3)});
+test('ignore note, owned and planned team',()=>{const r=record({grass:{done:true,party:'',note:'이상해꽃'}});r.owned=['BULBASAUR'];r.team=[{id:'CHARMANDER',cost:3}];const x=parse(r);assert.equal(x.roots.size,0);assert.equal(x.empty,1)});
+test('invalid keys and unfinished records ignored',()=>{const x=parse(record({fake:{done:true,party:'이상해꽃'}},{10:{done:true,party:'리자몽'}}));assert.equal(x.entries.length,0)});
+test('ambiguous and substrings not guessed',()=>{const x=parse(record({grass:{done:true,party:'이상해꽃(메가), 이상해'}}));assert.equal(x.roots.size,0);assert.equal(x.unresolved.length,2)});
+test('reject malformed record and excessive party text',()=>{for(const r of [null,{},record({grass:null}),record({grass:{done:true,party:[]}}),record({grass:{done:true,party:'x'.repeat(10001)}})]){let bad=false;try{parse(r)}catch{bad=true}assert.equal(bad,true)}});
+test('no mutation of original record or catalog',()=>{const r=record({grass:{done:true,party:'이상해꽃'}}),before=JSON.stringify(r),k=JSON.stringify(K);parse(r);assert.equal(JSON.stringify(r),before);assert.equal(JSON.stringify(K),k)});
+test('oversize and invalid JSON rejected',()=>{for(const raw of ['{',' '.repeat(2097153)]){let bad=false;try{R.parse(raw,db,K.species,C.exclusions)}catch{bad=true}assert.equal(bad,true)}});
+console.log('총 '+n+'개 통과');
