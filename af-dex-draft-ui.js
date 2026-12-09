@@ -1,14 +1,14 @@
 (() => {
   'use strict';
   const $=id=>document.getElementById(id),size=24;
-  let schema=null,catalog=null,typeCatalog=null,excludedRoots=new Set(),manualRoots=new Set(),recordRoots=new Set(),recordStage=null,result=null,page=0,generation=0,baseline=null,coverage=null,partyIds=[];
+  let schema=null,catalog=null,typeCatalog=null,excludedRoots=new Set(),manualRoots=new Set(),recordRoots=new Set(),recordStage=null,farmPage=0,result=null,page=0,generation=0,baseline=null,coverage=null,partyIds=[];
   const node=(tag,t,cls)=>{const n=document.createElement(tag);if(t!==undefined)n.textContent=String(t);if(cls)n.className=cls;return n};
   const status=t=>{$('status').textContent=t};
   const val=v=>v===null||v===undefined?'미확인':String(v);
   const flag=(v,yes='해금',no='미해금')=>v===null?'미확인':v?yes:no;
   const names=['노력','외로움','용감','고집','개구쟁이','대담','온순','무사태평','장난꾸러기','촐랑','겁쟁이','성급','성실','명랑','천진난만','조심','의젓','냉정','수줍음','덜렁','차분','얌전','건방','신중','변덕'];
   function metrics(id,entries){$(id).replaceChildren(...entries.map(([k,v])=>{const n=node('div',undefined,'metric');n.append(node('small',k),node('b',val(v)));return n}));}
-  function clear(){generation++;resetChallenge();partyIds=[];$('partyFit').checked=false;$('partyMembers').replaceChildren();$('partyMetrics').replaceChildren();$('partyStatus').textContent='';$('partyClear').disabled=true;baseline=null;coverage=null;refreshCoverage();result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;for(const id of ['starterMetrics','dexMetrics','fieldMetrics','warnings','cards','statsOverview','statsProgress','statsDetail'])$(id).replaceChildren();for(const id of ['meta','count','page','warningCount'])$(id).textContent='';status(schema&&catalog?'준비 완료 · 파일 선택':'스키마/카탈로그 확인 필요');}
+  function clear(){generation++;farmPage=0;$('farmGoal').value='passive';$('farmReference').checked=false;$('farmRows').replaceChildren();$('farmStatus').textContent='';$('farmPage').textContent='';resetChallenge();partyIds=[];$('partyFit').checked=false;$('partyMembers').replaceChildren();$('partyMetrics').replaceChildren();$('partyStatus').textContent='';$('partyClear').disabled=true;baseline=null;coverage=null;refreshCoverage();result=null;page=0;$('file').value='';$('paste').value='';$('result').hidden=true;for(const id of ['starterMetrics','dexMetrics','fieldMetrics','warnings','cards','statsOverview','statsProgress','statsDetail'])$(id).replaceChildren();for(const id of ['meta','count','page','warningCount'])$(id).textContent='';status(schema&&catalog?'준비 완료 · 파일 선택':'스키마/카탈로그 확인 필요');}
   function render(){
     if(!result)return;const starter=$('mode').value==='starter',key=starter?'owned':'caught';
     const opts=Object.fromEntries(['mode','search','owned','mapped','sort','passive','hidden','egg','nature','shiny','cost','forms'].map(id=>[id,$(id).value]));opts.warningsOnly=$('warningsOnly').checked;
@@ -119,8 +119,28 @@
     $('statsDetail').replaceChildren(...details);
   }
 
+
+  function renderFarm(){
+    if(!result)return;
+    const goal=$('farmGoal').value,f=window.HubAfFarm.recommendations(result,goal,$('farmReference').checked);
+    const pages=Math.max(1,Math.ceil(f.rows.length/12));farmPage=Math.max(0,Math.min(farmPage,pages-1));
+    $('farmStatus').textContent='후보 '+f.rows.length+'종 (참고 '+f.rows.filter(x=>x.source==='reference').length+'종) · 완료 '+f.complete+' · 미확인 '+f.unknown+' · 해당 없음 '+f.notApplicable+' · 보유/매핑 제외 '+f.excluded+(f.referenceBlocked?' · 게임 리비전 불일치로 참고 가격 차단':'');
+    $('farmPage').textContent=(farmPage+1)+' / '+pages;$('farmPrev').disabled=farmPage===0;$('farmNext').disabled=farmPage>=pages-1;
+    $('farmRows').replaceChildren(...f.rows.slice(farmPage*12,(farmPage+1)*12).map(r=>{
+      const el=node('article',undefined,'mon'),b=node('button','개별 도감에서 보기');el.append(node('h3',r.name),node('small','#'+r.id+' · '+r.detail),node('p','보유 사탕 '+val(r.candy)));
+      if(goal==='passive'||goal==='discount')el.append(node('p',(r.source==='reference'?'참고 예상 부족 사탕 ':'관측 필요량 기준 부족 사탕 ')+r.missing+' / 필요 '+r.required,r.source==='reference'?'warning':'success'));
+      if(goal==='egg')el.append(node('small','미해금 슬롯 적은 순'));
+      if(goal==='hidden')el.append(node('small','보유 사탕 많은 순 · 해금 소요량 순위 아님'));
+      b.onclick=()=>{$('mode').value='starter';$('filterReset').onclick();$('partyFit').checked=false;$('challengeType').value='';$('challengeScope').value='all';$('search').value=String(r.id);page=0;refreshParty();render();$('dexPanel').scrollIntoView?.({block:'start'})};
+      el.append(b);return el
+    }));
+    if(!f.rows.length)$('farmRows').append(node('p','현재 조건에서 추천 가능한 관측값 없음. 미확인 가격은 참고 가격 옵션으로 별도 조회할 수 있습니다.','muted'));
+  }
+  $('farmGoal').onchange=$('farmReference').onchange=()=>{farmPage=0;renderFarm()};
+  $('farmPrev').onclick=()=>{farmPage--;renderFarm()};$('farmNext').onclick=()=>{farmPage++;renderFarm()};
+
   function accept(text){
-    const parsed=window.HubAfDraft.parse(text,schema),r=window.HubAfDraftReport.inspect(parsed,catalog);result=r;renderStats(r);resetChallenge();partyIds=[];$('partyFit').checked=false;refreshParty();page=0;coverage=window.HubAfCoverage.capture(r);refreshCoverage();
+    const parsed=window.HubAfDraft.parse(text,schema),r=window.HubAfDraftReport.inspect(parsed,catalog);result=r;farmPage=0;$('farmReference').checked=false;renderFarm();renderStats(r);resetChallenge();partyIds=[];$('partyFit').checked=false;refreshParty();page=0;coverage=window.HubAfCoverage.capture(r);refreshCoverage();
     $('meta').textContent='AF '+r.afVersion+' · '+r.capturedAt+' · '+(r.identity==='unverified'?'계정 미확인':'계정 확인 주장 (검증 안 됨)')+' · '+r.coverage.observedMode+' (전체 범위 검증 안 됨) · 게임 리비전 '+(r.gameRevision?'관측됨':'미확인');
     const stat=(s,yes,no)=>[['관측',s.observed],['ID 매핑',s.mapped],[yes,s.yes],[no,s.no],['미확인',s.unknown]];
     metrics('starterMetrics',stat(r.starterStats,'보유','미보유'));metrics('dexMetrics',stat(r.dexStats,'포획','미포획'));
@@ -145,7 +165,7 @@
   window.addEventListener('pagehide',clear);
   (async()=>{try{
     const [s,c,t]=await Promise.all(['docs/af-integration/draft.2/snapshot.schema.json','af-preview-catalog.json','af-challenge-type-catalog.json'].map(async path=>{const r=await fetch(path,{credentials:'omit'});if(!r.ok)throw Error('asset');return r.json()}));
-    if(typeof window.HubAfDraft?.parse!=='function'||typeof window.HubAfDraftReport?.inspect!=='function'||typeof window.HubAfCoverage?.capture!=='function'||typeof window.HubAfDexQuery?.query!=='function'||typeof window.HubAfParty?.inspect!=='function'||typeof window.HubAfStats?.summarize!=='function'||typeof window.HubAfChallenge?.validate!=='function'||typeof window.HubAfRecords?.parse!=='function')throw Error('validator unavailable');
+    if(typeof window.HubAfDraft?.parse!=='function'||typeof window.HubAfDraftReport?.inspect!=='function'||typeof window.HubAfCoverage?.capture!=='function'||typeof window.HubAfDexQuery?.query!=='function'||typeof window.HubAfParty?.inspect!=='function'||typeof window.HubAfStats?.summarize!=='function'||typeof window.HubAfChallenge?.validate!=='function'||typeof window.HubAfRecords?.parse!=='function'||typeof window.HubAfFarm?.recommendations!=='function')throw Error('validator unavailable');
     if(s.properties?.contractRevision?.const!=='draft.2'||c.revision!=='915fae1ee3b3994f29e72bfd42ce7779100252f8'||Object.keys(c.species??{}).length!==1084)throw Error('asset revision');
     typeCatalog=window.HubAfChallenge.validate(t,c);schema=s;catalog=c.species;$('file').disabled=$('parse').disabled=false;status('준비 완료 · draft.2 구조 검증 · 1,084종 기준 카탈로그');
   }catch{status('스키마/카탈로그 초기화 실패 · 새로고침 필요')}})();
