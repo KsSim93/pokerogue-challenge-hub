@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $=id=>document.getElementById(id),size=24;
-  let schema=null,catalog=null,typeCatalog=null,excludedRoots=new Set(),result=null,page=0,generation=0,baseline=null,coverage=null,partyIds=[];
+  let schema=null,catalog=null,typeCatalog=null,excludedRoots=new Set(),manualRoots=new Set(),recordRoots=new Set(),recordStage=null,result=null,page=0,generation=0,baseline=null,coverage=null,partyIds=[];
   const node=(tag,t,cls)=>{const n=document.createElement(tag);if(t!==undefined)n.textContent=String(t);if(cls)n.className=cls;return n};
   const status=t=>{$('status').textContent=t};
   const val=v=>v===null||v===undefined?'미확인':String(v);
@@ -47,8 +47,35 @@
   const partyMessage=e=>partyLabels[e]??'선택 조건 확인 필요';
 
   const challengeLabels={all:'일반 클래식',direct:'기본형 조건 일치',evolution:'진화 후 목표 조건 후보',form:'폼 확인 후보',none:'목표 조건 미일치',unknown:'조건 미확인'};
+
+  function updateExcluded(){excludedRoots=new Set([...manualRoots,...recordRoots])}
+  function clearRecords(message=''){
+    recordStage=null;recordRoots=new Set();updateExcluded();
+    $('recordsConsent').checked=false;$('recordsRead').disabled=true;$('recordsApply').disabled=true;
+    $('recordsStatus').textContent=message;$('recordsPreview').replaceChildren();
+  }
+  $('recordsConsent').onchange=()=>{if(!$('recordsConsent').checked){clearRecords();refreshParty();render();return}$('recordsRead').disabled=false};
+  $('recordsRead').onclick=()=>{
+    if(!result||!$('recordsConsent').checked)return;
+    try{
+      const raw=window.localStorage.getItem(window.HubAfRecords.KEY);
+      if(raw===null)throw Error('이 브라우저에 기존 HUB 기록이 없습니다');
+      recordStage=window.HubAfRecords.parse(raw,typeCatalog,catalog,window.HubAfChallenge.exclusions);
+      $('recordsApply').disabled=recordStage.roots.size===0;
+      $('recordsStatus').textContent='완료 기록 '+recordStage.entries.length+'개 · 제외 후보 '+recordStage.roots.size+'계열 · 미해결 '+recordStage.unresolved.length+'개 · 파티 기록 없음 '+recordStage.empty+'개 · 적용 전 확인';
+      $('recordsPreview').replaceChildren(...recordStage.entries.map(e=>{
+        const el=node('p',undefined,'muted'),name=e.kind==='gen'?e.key+'세대':(window.HubAfChallenge.types.includes(e.key)?$('challengeType').options?.length?Array.from($('challengeType').options).find(o=>o.value===e.key)?.textContent??e.key:e.key:e.key);
+        el.textContent=name+' · '+(e.matched.map(m=>m.name).join(', ')||'일치 없음')+(e.unresolved.length?' · 미해결: '+e.unresolved.join(', '):'');
+        return el;
+      }));
+    }catch(e){recordStage=null;$('recordsApply').disabled=true;$('recordsPreview').replaceChildren();$('recordsStatus').textContent='불러오기 실패: '+e.message+' · 기존 적용은 유지'}
+  };
+  $('recordsApply').onclick=()=>{if(!result||!recordStage||!$('recordsConsent').checked)return;recordRoots=new Set(recordStage.roots);updateExcluded();$('recordsStatus').textContent='기존 완료 기록 '+recordRoots.size+'계열 제외 적용 · 미해결 '+recordStage.unresolved.length+'개 미적용';page=0;refreshParty();render()};
+  $('recordsClear').onclick=()=>{clearRecords();page=0;refreshParty();render()};
+  window.addEventListener('storage',e=>{if(e.key===null||e.key===window.HubAfRecords?.KEY){if(recordStage||recordRoots.size){clearRecords('기존 HUB 기록 변경 감지 · 다시 확인 필요');page=0;refreshParty();render()}}});
+
   function resetChallenge(){
-    excludedRoots=new Set();$('challengeType').value='';$('challengeScope').value='all';$('usedSpecies').value='';$('usedStatus').textContent='';$('challengeStatus').textContent='';
+    manualRoots=new Set();clearRecords();$('challengeType').value='';$('challengeScope').value='all';$('usedSpecies').value='';$('usedStatus').textContent='';$('challengeStatus').textContent='';
   }
   function matchesChallenge(r){
     if(excludedRoots.has(typeCatalog[r.speciesId]?.root))return false;
@@ -62,8 +89,8 @@
   }
   $('challengeType').onchange=()=>{if($('challengeType').value){$('mode').value='starter';modeControls()}$('challengeScope').value='all';page=0;refreshParty();render()};
   $('challengeScope').onchange=()=>{page=0;render()};
-  $('usedApply').onclick=()=>{if(!result)return;const x=window.HubAfChallenge.exclusions(typeCatalog,catalog,$('usedSpecies').value.slice(0,4096));excludedRoots=x.roots;$('usedStatus').textContent='제외 계열 '+x.roots.size+'개 · 일치 '+x.matched.map(m=>m.name).join(', ')+(x.unresolved.length?' · 미해결(미적용): '+x.unresolved.join(', '):'');page=0;refreshParty();render()};
-  $('usedClear').onclick=()=>{excludedRoots=new Set();$('usedSpecies').value='';$('usedStatus').textContent='';page=0;refreshParty();render()};
+  $('usedApply').onclick=()=>{if(!result)return;const x=window.HubAfChallenge.exclusions(typeCatalog,catalog,$('usedSpecies').value.slice(0,4096));manualRoots=x.roots;updateExcluded();$('usedStatus').textContent='제외 계열 '+x.roots.size+'개 · 일치 '+x.matched.map(m=>m.name).join(', ')+(x.unresolved.length?' · 미해결(미적용): '+x.unresolved.join(', '):'');page=0;refreshParty();render()};
+  $('usedClear').onclick=()=>{manualRoots=new Set();updateExcluded();$('usedSpecies').value='';$('usedStatus').textContent='';page=0;refreshParty();render()};
 
   function refreshParty(error=null){
     if(!result)return;
@@ -118,7 +145,7 @@
   window.addEventListener('pagehide',clear);
   (async()=>{try{
     const [s,c,t]=await Promise.all(['docs/af-integration/draft.2/snapshot.schema.json','af-preview-catalog.json','af-challenge-type-catalog.json'].map(async path=>{const r=await fetch(path,{credentials:'omit'});if(!r.ok)throw Error('asset');return r.json()}));
-    if(typeof window.HubAfDraft?.parse!=='function'||typeof window.HubAfDraftReport?.inspect!=='function'||typeof window.HubAfCoverage?.capture!=='function'||typeof window.HubAfDexQuery?.query!=='function'||typeof window.HubAfParty?.inspect!=='function'||typeof window.HubAfStats?.summarize!=='function'||typeof window.HubAfChallenge?.validate!=='function')throw Error('validator unavailable');
+    if(typeof window.HubAfDraft?.parse!=='function'||typeof window.HubAfDraftReport?.inspect!=='function'||typeof window.HubAfCoverage?.capture!=='function'||typeof window.HubAfDexQuery?.query!=='function'||typeof window.HubAfParty?.inspect!=='function'||typeof window.HubAfStats?.summarize!=='function'||typeof window.HubAfChallenge?.validate!=='function'||typeof window.HubAfRecords?.parse!=='function')throw Error('validator unavailable');
     if(s.properties?.contractRevision?.const!=='draft.2'||c.revision!=='915fae1ee3b3994f29e72bfd42ce7779100252f8'||Object.keys(c.species??{}).length!==1084)throw Error('asset revision');
     typeCatalog=window.HubAfChallenge.validate(t,c);schema=s;catalog=c.species;$('file').disabled=$('parse').disabled=false;status('준비 완료 · draft.2 구조 검증 · 1,084종 기준 카탈로그');
   }catch{status('스키마/카탈로그 초기화 실패 · 새로고침 필요')}})();
