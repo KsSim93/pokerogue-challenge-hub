@@ -10,13 +10,14 @@
    let n=0;for(const c of raw){const v=c.codePointAt(0);n+=v<128?1:v<2048?2:v<65536?3:4;if(n>limit)return null}
    try{const x=JSON.parse(raw);return exact(x,fields)?x:null}catch{return null}
  }
- // Only authorized-local is enabled in this initial development candidate.
+ // Candidate receive allowlist only; not proof of official service permission.
  // Environment IDs are assertions, not authentication; AF must enforce the actual permitted environment.
+ const eligibleEnvironment=id=>id==='authorized-local'||id==='pokerogue-web';
  function create(api,{parse,inspect,apply,protect=()=>false,idFactory,now=()=>Date.now()}){
    let consent=null,lastConsent=null,binding=null,operation=null,appliedBinding=null,reason='OFF';
    const core=api.create({parse:t=>{
      const p=parse(t);
-     if(operation==='auto'&&(!p.starters?.length||!p.dexSpecies?.length||p.source?.environmentId!=='authorized-local'))throw Error('automatic capture not eligible');
+     if(operation==='auto'&&(!p.starters?.length||!p.dexSpecies?.length||!eligibleEnvironment(p.source?.environmentId)))throw Error('automatic capture not eligible');
      return p;
    },inspect,apply:(report,p)=>{
      if(operation==='auto'&&protect())throw Error('editing protected');
@@ -25,7 +26,7 @@
    },idFactory,now});
    const ack=(x,status)=>({protocol:api.PROTOCOL,version:api.VERSION,receiverId:x.receiverId,requestId:x.requestId,snapshotId:x.snapshotId,senderSessionId:x.senderSessionId,sequence:x.sequence,status,cloudCommitted:false});
    const ready=()=>core.ready(),state=()=>core.state();
-   const canApprove=()=>!operation&&ready().enabled&&binding?.environmentId==='authorized-local'&&state().count>0&&state().count<api.MAX_RECEIPTS;
+   const canApprove=()=>!operation&&ready().enabled&&eligibleEnvironment(binding?.environmentId)&&state().count>0&&state().count<api.MAX_RECEIPTS;
    const autoReady=()=>({protocol:api.PROTOCOL,version:api.VERSION,receiverId:ready().receiverId,enabled:consent!==null,mode:'auto-preview-v1',consentId:consent, senderSessionId:consent?binding.senderSessionId:null,deviceId:consent?binding.deviceId:null,environmentId:consent?binding.environmentId:null});
    const autoState=()=>({enabled:consent!==null,canApprove:canApprove()&&!consent,reason});
    function revoke(why='OFF'){consent=null;reason=why;return autoReady();}
