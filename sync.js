@@ -25,8 +25,8 @@
         },
         download:(raw,filename)=>{
           let url=null,a=null;
-          try{url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();}
-          finally{try{a?.remove()}finally{if(url)setTimeout(()=>URL.revokeObjectURL(url),1000)}}
+          try{url=window.URL.createObjectURL(new Blob([raw],{type:'application/json'}));a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();}
+          finally{try{a?.remove()}finally{if(url)setTimeout(()=>window.URL.revokeObjectURL(url),1000)}}
         }
       });
     }catch{const e=$('cloudDexStatus');if(e)e.textContent='개인 도감 클라우드 UI 사용 불가 · 기존 기록 유지';}
