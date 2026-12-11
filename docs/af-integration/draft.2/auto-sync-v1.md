@@ -35,3 +35,11 @@
 - V8 모의 검증 77/77: 기존 수동 코어 21, 신규 자동 승인 코어 18, 경과 표시 12, 기존 수동 UI 15 + 신규 자동 UI 10, 기존 AF b908cd1 GM 코어와 수동 교차 1. 합성 데이터만 사용. 내장 JS 13개 문법 검사 및 기존 내장 13개(schema/catalog 포함) 원문 일치. 테스트 파일 저장.
 - 실행 명령: `node tests/hub-af-dex-bridge.cjs`, `node tests/hub-af-auto-sync.cjs`, `node tests/hub-af-receipt-freshness.cjs`, `node tests/hub-af-dex-bridge-ui.cjs`. 선택적 기존 AF 수동 교차는 마지막 명령에 AF 독립 모듈 경로 추가.
 - 아직 신규 AF 0.9.3.11 GM consent/자동 pending/스케줄러 연결 교차 시험, 실제 Node/Firefox/Android, 기존 113개 차등 전체 재실행, 공식 환경 허용 및 안전 수집 실측, Codex 리뷰 미완료. main/Pages/Firebase 미변경; 자동 기능 공개 활성화 금지.
+
+## 6. 독립 회귀·반복 수신·자체 보안 검토
+- 기존 main `9029e1dfba5e87baa40d213cf1b212a0a804c177` vs `8b5851b` 공통 화면 상태 차등 113/113. 합성 전체 카탈로그 572/1084 관측 데이터로 실제 내장 구조 검증 성공을 먼저 단언. 기존 파밍 목표/참고 가격, 검색·필터·정렬/페이지, 타입/세대, 편성, 기록 미존재/제외, 비교 기준, 오류 유지 및 초기화. 모든 관측 필드 조합 및 실제 클리어 기록 데이터는 미포함.
+- 재실행: `node tests/hub-af-auto-sync-regression.cjs` (고정 baseline git object 필요; 또는 baseline HTML 경로를 첫 인자로 제공). V8 모의 DOM에서 실행, 실제 Node/브라우저 미실행.
+- 361,041 UTF-8 bytes 합성 572/1084종: 최초 수동 1회 + 자동 31회(155분 모의 시간), 모두 PREVIEW_APPLIED, 페이지/참고 가격 유지, 마지막 정확 재시도 DOM 미변경 및 초기화/pagehide 정리. V8 전체 반복 구간 약 7.725초, 회당 198~304ms(호스트 모의 실행 값; 실제 모바일 지연 추정 아님). 고정 화면에 도달 가능한 mock DOM 객체 1,358→1,358, 리스너 24개 유지. 테스트 하네스 수신 기록 배열은 매 회 비움. GC/heap/브라우저 네이티브 메모리 및 detached 노드 측정 아님. 기존 256 합산 수신 한도 테스트 별도 유지. 내부 요청/snapshot ID 집합은 세션당 최대 512개, 마지막 수신 raw payload만 보유; 실제 브라우저 장시간 힙 프로파일 필요.
+- 모바일 CSS 개선: 420px 이하 두 버튼 균등 배치, 300px 이하 한 열, 상태 텍스트 줄바꿈 및 기존 최소 44px 터치 영역 유지. 인라인 JS 원문 불변 검증. 실제 화면/스크롤/가상 키보드/Android Firefox 실측 미완료.
+- 자체 소스 보안 검토: exact URL, trusted 별도 승인, local 환경 ID 한정(환경의 진실성 검증은 AF 책임), 수신 ID/session/device/environment, outer/raw 크기 및 schema 경계, 오래된 동의/철회 범위, 256 한도 및 오류 롤백. CSP connect-src none 유지, UI의 동적 출력은 textContent/DOM 생성; 신규 자동 코어에 저장/네트워크 없음. 기존 localStorage 기록 읽기는 별도 승인 경로 그대로. 동일 DOM 권한 공격/실제 계정 인증/GM CAS/동시 브라우저 경쟁은 보증하지 않음. 별도 외부 security review 아님.
+- AF `a4f0ab6` 실제 HUB boot와 기존 HUB `8b5851b` 전체 strict UI 교차 모의 6/6 (PR #16 댓글 7607572339). 게임 송신 adapter, 허용 환경 실측, 전체 패키지, 실제 PC/Android 미완료. 신규 CSS는 JS 변경 없음. main/Pages/Firebase 미변경.
