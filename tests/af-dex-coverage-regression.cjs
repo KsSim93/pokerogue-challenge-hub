@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict'),V=require('../af-dex-draft-validator.js'),R=require('../af-dex-draft-report.js'),C=require('../af-dex-coverage.js'),S=require('../docs/af-integration/draft.2/snapshot.schema.json'),F=require('../docs/af-integration/draft.2/fixtures.json'),K=require('../af-preview-catalog.json').species;
+const clone=x=>JSON.parse(JSON.stringify(x));let n=0;const test=(name,fn)=>{fn();console.log('PASS '+name);n++};
+const capture=x=>C.capture(R.inspect(V.parse(JSON.stringify(x),S),K)),get=(x,id)=>x.entries.find(e=>e.id===id),diff=(a,b,id)=>C.compare(a,b).find(e=>e.id===id);
+test('zero and false are known',()=>{const a=capture(F.partialNullAndZero);assert.equal(get(a,'candy').known,1);assert.equal(get(a,'passiveCost').excluded,1)});
+test('unlocked passive excluded from required candy denominator',()=>{const x=clone(F.unverified);x.starters[0].passive={unlocked:true,enabled:true,requiredCandy:0};assert.equal(get(capture(x),'passiveCost').excluded,1)});
+test('maximum discount excluded',()=>{const x=clone(F.unverified);x.starters[0].cost.reductionStage=2;x.starters[0].cost.nextReductionCandy=null;assert.equal(get(capture(x),'nextDiscount').excluded,1)});
+test('partial ability coverage distinct',()=>{const x=clone(F.unverified);x.starters[0].abilities[1].applicable=null;const a=capture(x);assert.equal(get(a,'ability').known,0);assert.equal(get(a,'abilityPartial').known,1)});
+test('partial egg move coverage distinct',()=>{const x=clone(F.unverified);x.starters[0].eggMoves[0].moveId=1;const a=capture(x);assert.equal(get(a,'egg').known,0);assert.equal(get(a,'eggPartial').known,1)});
+test('unknown to known transition',()=>{const x=clone(F.unverified),a=capture(x);x.starters[0].shiny.owned=false;const d=diff(a,capture(x),'shiny');assert.equal(d.gained,1);assert.equal(d.lost,0);assert.equal(d.comparable,1)});
+test('known to unknown transition',()=>{const x=clone(F.unverified),a=capture(x);x.starters[0].candy=null;assert.equal(diff(a,capture(x),'candy').lost,1)});
+test('unmapped row excluded from common comparison',()=>{const x=clone(F.unverified),a=capture(x);x.starters[0].speciesKey='DUGTRIO';const b=capture(x);assert.equal(get(b,'candy').excluded,1);assert.equal(diff(a,b,'candy').lost,0);assert.equal(diff(a,b,'candy').comparable,0)});
+test('omitted species is not lost field',()=>{const x=clone(F.unverified),a=capture(x);x.starters=[];x.coverage.starterIds=[];const d=diff(a,capture(x),'candy');assert.equal(d.lost,0);assert.equal(d.comparable,0)});
+test('baseline contains availability flags not personal values',()=>{const x=clone(F.unverified);x.starters[0].candy=98765;const a=capture(x);assert.ok(!JSON.stringify(a).includes('98765'));assert.ok(!JSON.stringify(a).includes(x.source.deviceId));assert.ok(!JSON.stringify(a).includes(x.snapshotId))});
+console.log('총 '+n+'개 통과');

@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "kind": "af-inventory-preview",
+  "afVersion": "0.9.3",
+  "capturedAt": "2026-12-08T12:00:00.000Z",
+  "source": "pokerogue-af",
+  "accountBinding": null,
+  "coverage": "unverified",
+  "rows": [
+    {
+      "speciesId": 50,
+      "owned": true,
+      "candy": 32,
+      "passiveUnlocked": false,
+      "passiveEnabled": false,
+      "passiveCandyRequired": 40,
+      "abilityMask": 1,
+      "hiddenUnlocked": false,
+      "natureIds": [
+        3,
+        13
+      ],
+      "eggMoveMask": 5,
+      "baseCost": 2,
+      "currentCost": 1,
+      "costReduction": 1,
+      "nextReductionCandyRequired": 60,
+      "caughtAttr": "129",
+      "ivs": [
+        31,
+        24,
+        20,
+        15,
+        23,
+        0
+      ]
+    },
+    {
+      "speciesId": 2050,
+      "owned": null,
+      "candy": null,
+      "passiveUnlocked": null,
+      "passiveEnabled": null,
+      "passiveCandyRequired": null,
+      "abilityMask": null,
+      "hiddenUnlocked": null,
+      "natureIds": null,
+      "eggMoveMask": null,
+      "baseCost": null,
+      "currentCost": null,
+      "costReduction": null,
+      "nextReductionCandyRequired": null,
+      "caughtAttr": null,
+      "ivs": null
+    }
+  ]
+}
