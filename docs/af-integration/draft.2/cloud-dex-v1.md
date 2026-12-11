@@ -30,3 +30,7 @@
 - 내장 schema/catalog/validator/report 원문 기반의 정적 validation 모듈. 파일은 탭 메모리, 명시 작업만 실행. auth currentUser/epoch/project 검사, 로그아웃/설정 초기화 시작과 인증 콜백/오류에서 승인 무효화, pagehide/bfcache 및 비동기 파일 읽기·다운로드 경합 보호. 이미 커밋된 요청은 취소할 수 없음.
 - 신규 UI 모듈의 실제 코어/어댑터 및 SDK/DOM mock 19/19. 기존 코어 29/29는 이전 커밋 실행. 비활성 게이트에서 신규 SDK controller 생성/조회/쓰기 0, 인증 없는 작업 차단, 파일·동의 초기화, 교체 충돌, 원문 다운로드, 페이지 이탈 및 오프라인 검증. 홈 inline JS 동일, draft2.html 및 운영 firestore.rules 변경 없음. 실제 Firebase 로그인과 PC/Android 브라우저 검증은 아직 미실행.
 - GitHub Actions `.github/workflows/hub-dex-candidate.yml`: Node 22 전체 dependency-free tests, 별도 Java21/Firestore Emulator demo 프로젝트 및 고정 테스트 의존성 설치, loopback만 사용. 운영 Firebase 인증 정보/배포 명령 없음. `firebase.dex-emulator.json` 별도 설정. CI 실행 결과 확인 후 통과 여부 판단. 기존 24 assertion은 아직 실제 실행 성공이 확인되지 않음. 사용자 PC 설치 요구 없음.
+
+## 3차 리뷰 및 CI
+- dc2ffe3 실제 GitHub CI 48708599206: Node 전체 10개 테스트 파일 success, rules job 24/24 assertion success (실제 loopback demo emulator). Node 로그에 기존 차등 113+113(중복 범위), 반복 32회, 클라우드 core29/UI19 등 확인. 실제 사용자 데이터/운영 DB 사용 없음.
+- Codex P2: sync.js URL 상수가 브라우저 URL을 가림. 실제 download 콜백을 추출해 오류 재현 후 window.URL 명시 사용으로 수정. 신규 UI 회귀 포함 20/20 V8 통과. 고정 수정본 6eed209, 신규 CI/재리뷰 미완료. 운영 비활성 gate 유지.
