@@ -42,6 +42,16 @@ async function suite(ui,validation,core,adapter,local,fixture,html,sync,draft,Te
  await test('offline failure clears approval',async()=>{const x=setup();x.file();await x.observe();await x.prepare();x.approve();x.offline(true);await x.upload();eq(status(x).includes('서버 연결 실패'),true);eq(x.elements.cloudDexUpload.disabled,true);eq(x.writes(),0)});
  await test('parallel read blocked',async()=>{const x=setup();let resolve;x.delay(()=>new Promise(r=>resolve=r));const p=x.observe();eq(x.elements.cloudDexObserve.disabled,true);await x.observe();eq(x.reads(),1);resolve();await p;eq(x.elements.cloudDexObserve.disabled,false)});
  await test('deployment gate and panel wiring, draft CSP isolated',()=>{eq(sync.includes('const CLOUD_DEX_ENABLED=false;'),true);eq(sync.includes('state.auth.currentUser?.uid!==state.user.uid'),true);eq(sync.includes('cloudBlocked=true;cloudReset('),true);eq(sync.includes('state.epoch++;state.user=user;state.conflict=null;'),true);eq(draft.includes("connect-src 'none'"),true);eq(ids.length,15);eq(html.includes('src/hub-af-cloud-dex-ui.js?v=1.2.6'),true)});
+ await test('actual sync.js download callback uses browser URL, not SDK URL string',()=>{
+   const start=sync.indexOf('download:(raw,filename)=>{'),end=sync.indexOf('\n      });',start);
+   if(start<0||end<0)throw Error('download callback missing');
+   const calls=[],a={click:()=>calls.push('click'),remove:()=>calls.push('remove')};
+   const win={URL:{createObjectURL:b=>{eq(b.parts[0],raw());calls.push('create');return 'blob:test'},revokeObjectURL:u=>{eq(u,'blob:test');calls.push('revoke')}}};
+   const doc={createElement:t=>{eq(t,'a');return a},body:{appendChild:x=>{eq(x,a);calls.push('append')}}};
+   class BlobMock{constructor(parts,opts){this.parts=parts;eq(opts.type,'application/json')}}
+   const fn=new Function('window','document','Blob','setTimeout','URL','return ({'+sync.slice(start,end)+'}).download;')(win,doc,BlobMock,f=>f(),'https://www.gstatic.com/firebasejs/11.10.0/');
+   fn(raw(),'pokerogue-cloud-draft2.json');eq(a.download,'pokerogue-cloud-draft2.json');eq(calls.join(','),'create,append,click,remove,revoke');
+ });
  return passed;
 }
 suite(ui,validation,core,adapter,local,fixture,read('index.html'),read('sync.js'),read('preview/v1.2/draft2.html'),TextEncoder).then(p=>console.log(p.length+' tests passed',p)).catch(e=>{console.error(e);process.exitCode=1;});
