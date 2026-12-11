@@ -34,7 +34,8 @@
      if(!['file','af'].includes(origin))throw error('INVALID_ORIGIN');
      const v=validate(payload),t=now();
      if(!Number.isSafeInteger(t)||t<0||t>8640000000000000||time(v.snapshot.capturedAt)>t+300000)throw error('CLOCK_UNCERTAIN');
-     const record={format:FORMAT,version:VERSION,catalogRevision,savedAt:new Date(t).toISOString(),origin,payload};
+     const savedAt=new Date(t).toISOString();if(time(savedAt)===null)throw error('CLOCK_UNCERTAIN');
+     const record={format:FORMAT,version:VERSION,catalogRevision,savedAt,origin,payload};
      const raw=JSON.stringify(record);if(!within(raw,MAX_RECORD))throw error('RECORD_SIZE');
      assertUnchanged(expected);
      try{store.setItem(KEY,raw)}catch{throw error('WRITE_FAILED')}
