@@ -23,3 +23,10 @@
 ## 검증
 - node tests/hub-af-cloud-dex.cjs: V8 모의 29/29. 실제 내장 validator/catalog/local validator와 SDK mock; 정확한 UID 경로, 로그인/세션 전환, 토큰, 교체, 충돌/재시도, 삭제/다운로드, 572/1084 합성 전체 도감, 정확한 700000 UTF8 경계, 오류/동시 작업. 실제 Node/Firebase SDK/브라우저 미실행.
 - tests/hub-af-cloud-rules-emulator.cjs: Firestore Rules Emulator용 24개 assertion 작성, 실제 실행 미수행. 개발자 검증용으로만 제공. @firebase/rules-unit-testing 및 firebase 설치와 loopback FIRESTORE_EMULATOR_HOST 필요, demo-pokerogue-hub-cloud-dex 프로젝트 고정. 운영 프로젝트에 실행하거나 사용자에게 로컬 게임/서버 설치 요구하지 않음. 실제 emulator, rules 검증, SDK/UI 로그인 테스트, 파일 다운로드·복원, 실제 보안 검토 이후 배포 결정.
+
+## 2차 UI 및 기존 Google 인증 연계
+- 기존 HUB 데이터 관리에 개인 도감 클라우드 패널 추가. 기존 sync.js의 Google 인증 인스턴스/프로젝트/UID/epoch를 좁은 내부 콜백으로 재사용하며 신규 로그인이나 저장소 자동 조회를 만들지 않음. `CLOUD_DEX_ENABLED=false`로 기본 비활성화. 실제 운영 Rules 배포 및 실기기 검증 후 별도 승인으로 활성화해야 함.
+- 개인 도감 페이지의 CSP와 기존 AF wire 유지. 개인 도감 JSON 내보내기→HUB 홈에서 명시 파일 선택→서버 확인→검증 및 준비→전송/동일 게임 계정/교체 별도 동의→업로드. 다운로드는 원문 JSON 파일로만 반환; 자동 복원, 기존 기록·도감·이력 병합 없음.
+- 내장 schema/catalog/validator/report 원문 기반의 정적 validation 모듈. 파일은 탭 메모리, 명시 작업만 실행. auth currentUser/epoch/project 검사, 로그아웃/설정 초기화 시작과 인증 콜백/오류에서 승인 무효화, pagehide/bfcache 및 비동기 파일 읽기·다운로드 경합 보호. 이미 커밋된 요청은 취소할 수 없음.
+- 신규 UI 모듈의 실제 코어/어댑터 및 SDK/DOM mock 19/19. 기존 코어 29/29는 이전 커밋 실행. 비활성 게이트에서 신규 SDK controller 생성/조회/쓰기 0, 인증 없는 작업 차단, 파일·동의 초기화, 교체 충돌, 원문 다운로드, 페이지 이탈 및 오프라인 검증. 홈 inline JS 동일, draft2.html 및 운영 firestore.rules 변경 없음. 실제 Firebase 로그인과 PC/Android 브라우저 검증은 아직 미실행.
+- GitHub Actions `.github/workflows/hub-dex-candidate.yml`: Node 22 전체 dependency-free tests, 별도 Java21/Firestore Emulator demo 프로젝트 및 고정 테스트 의존성 설치, loopback만 사용. 운영 Firebase 인증 정보/배포 명령 없음. `firebase.dex-emulator.json` 별도 설정. CI 실행 결과 확인 후 통과 여부 판단. 기존 24 assertion은 아직 실제 실행 성공이 확인되지 않음. 사용자 PC 설치 요구 없음.
