@@ -25,3 +25,13 @@
 - HUB 담당: 자동 승인 및 폐기 모듈, 별도 이벤트/outer 검증, 상태/편집 보호/필터 유지, 기존 수동 회귀, 실제 브라우저 및 코드 리뷰.
 - AF 담당: 300초 스케줄러, 허용 환경 및 안전 phase/계측, 비교/ACK 기준, pending wrapper 및 GM consent 생명주기, sender 소유권, 기존 파밍 회귀 및 패키지 검증.
 - 양쪽 시험: 구버전 조합, 양쪽 opt-in 없을 때 차단, 승인 이전/만료/다른 receiver·session·device 거절, 무변경 스킵, 사탕 갱신, 보호 대상 편집 유지, 실패/수동/자동 경쟁/256한도/다중 탭/새로고침/모바일. 실제 동작과 허용 환경 확인 및 리뷰 전에 공개 활성화 금지.
+
+## 5. HUB 1차 구현 및 검증 (12/11)
+- AF 확정 계약 수용: https://github.com/KsSim93/ks-AF/pull/73#issuecomment-7607087604 .
+- 기존 수동 브리지 코어/스키마/카탈로그 원문 유지. 별도 자동 승인 어댑터 `src/hub-af-auto-sync.js`, 새 DOM 이벤트, 7MiB outer 및 기존 raw 크기 검증, 승인/receiver/session/device/environment 결속, 합산 256 한도, 일치하는 revoke만 폐기.
+- 현 개발 후보는 `authorized-local` 관측만 자동 승인/수신 가능. 환경 ID는 주장일 뿐 실제 허용 환경을 인증하지 않으며 AF가 실제 환경 및 phase를 확인해야 한다. `pokerogue-web` 기존 수동 송수신은 계속 지원. 자동 빈 관측 차단은 스타터/종 도감 중 어느 한쪽이라도 빈 배열일 때로 보수 적용.
+- 자동 갱신은 추천 설정·일반 필터·페이지·비교 기준 유지. 파티/타입 조건/계열 제외 텍스트/클리어 기록 승인·편집 중 자동 적용 거절 및 자동 승인 철회. 기존 DOM/모델 롤백 유지. 수동 전송은 기존 초기화 정책 유지.
+- 별도 사용자 승인 버튼, 수신/수집 경과 시간과 15분 오래된 관측 안내, 30초 표시 갱신 타이머, pagehide 종료/pageshow 표시만 재개. 새로고침·파일/붙여넣기/초기화 시 승인 폐기. 기존 v1.2.1 동작/파일 형식 및 ACK 필드 불변.
+- V8 모의 검증 77/77: 기존 수동 코어 21, 신규 자동 승인 코어 18, 경과 표시 12, 기존 수동 UI 15 + 신규 자동 UI 10, 기존 AF b908cd1 GM 코어와 수동 교차 1. 합성 데이터만 사용. 내장 JS 13개 문법 검사 및 기존 내장 13개(schema/catalog 포함) 원문 일치. 테스트 파일 저장.
+- 실행 명령: `node tests/hub-af-dex-bridge.cjs`, `node tests/hub-af-auto-sync.cjs`, `node tests/hub-af-receipt-freshness.cjs`, `node tests/hub-af-dex-bridge-ui.cjs`. 선택적 기존 AF 수동 교차는 마지막 명령에 AF 독립 모듈 경로 추가.
+- 아직 신규 AF 0.9.3.11 GM consent/자동 pending/스케줄러 연결 교차 시험, 실제 Node/Firefox/Android, 기존 113개 차등 전체 재실행, 공식 환경 허용 및 안전 수집 실측, Codex 리뷰 미완료. main/Pages/Firebase 미변경; 자동 기능 공개 활성화 금지.
