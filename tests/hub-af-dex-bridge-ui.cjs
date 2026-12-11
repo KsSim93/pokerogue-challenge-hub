@@ -76,4 +76,5 @@ async function mockSuite(html,TextEncoder,afApi=null){
  if(afApi)test('actual AF independent GM transport to HUB DOM mock',()=>{const b=boot(),ready=b.arm(),map=new Map();let now=fixed,n=50000;const store={get:k=>map.get(k),set:(k,v)=>map.set(k,v),del:k=>map.delete(k)},t=afApi.afDexBridgeTransport(store,()=>now,()=>uid(n++)),tab=uid(99);eq(t.renew(tab,ready.receiverId),true);const p=fixture(),q=t.enqueue(ready.receiverId,p.source.sessionId,p.source.sequence,p);const rx=t.receiver(tab,(raw)=>b.rawSend(raw),()=>{});eq(rx.step(ready.receiverId),true);status(t.consumeAck(q),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('39'),true);const p2=fixture(2,66),q2=t.enqueue(ready.receiverId,p2.source.sessionId,p2.source.sequence,p2);eq(rx.step(ready.receiverId),true);status(t.consumeAck(q2),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('66'),true);eq([...map.keys()].length,1);t.release(tab,ready.receiverId);eq([...map.keys()].length,0)});
  return passed;
 }
-mockSuite(html,TextEncoder).then(passed=>console.log(passed.length+' DOM mock tests passed',passed)).catch(e=>{console.error(e);process.exitCode=1;});
+const afApi=process.argv[2]?require(path.resolve(process.argv[2])):null;
+mockSuite(html,TextEncoder,afApi).then(passed=>console.log(passed.length+' DOM mock tests passed',passed)).catch(e=>{console.error(e);process.exitCode=1;});
