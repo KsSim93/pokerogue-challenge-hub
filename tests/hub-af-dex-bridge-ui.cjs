@@ -7,8 +7,8 @@ async function mockSuite(html,TextEncoder,afApi=null){
  const scripts=[...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
  const url='https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/draft2.html?v=test';
  const catalog=JSON.parse(scripts.find(s=>s[1].includes('id="embedded-catalog"'))[2]).species;
- const fixed=Date.parse('2026-12-11T01:00:00Z');
- class TestDate extends Date{static now(){return fixed;}}
+ const fixed=Date.parse('2026-12-11T01:00:00Z');let clock=fixed;
+ class TestDate extends Date{static now(){return clock;}}
  function fixture(seq=1,candy=39){
  return {schema:'pokerogue.af.dex',schemaVersion:1,contractRevision:'draft.2',snapshotId:uid(10000+seq),capturedAt:new Date(fixed).toISOString(),source:{afVersion:'0.9.3',gameRevision:null,environmentId:'pokerogue-web',deviceId:uid(1),sessionId:uid(2),sequence:seq},account:{bindingId:null,bindingGeneration:null,identityStatus:'unverified'},baseRevision:null,coverage:{mode:'partial',starterIds:[1],dexSpeciesIds:[1],reason:'synthetic'},starters:[{speciesId:1,speciesKey:'BULBASAUR',starterRootId:1,owned:true,candy,passive:{unlocked:false,enabled:false,requiredCandy:null},abilities:null,natures:null,eggMoves:null,cost:{base:3,actualClassic:3,reductionStage:0,nextReductionCandy:null,reductionCandyByStage:{first:null,second:null}},shiny:{owned:null,variants:null},ivs:{hp:null,atk:null,def:null,spatk:null,spdef:null,spd:null}}],dexSpecies:[{speciesId:1,speciesKey:'BULBASAUR',starterRootId:1,caught:true,forms:null}]};
  }
@@ -34,18 +34,23 @@ async function mockSuite(html,TextEncoder,afApi=null){
  for(const s of scripts.filter(s=>s[1].includes('application/json'))){const id=s[1].match(/id="([^"]+)"/)[1];els[id]=new El('script',id);els[id].textContent=s[2];}
  const doc=new El('document');doc.getElementById=id=>els[id]??(()=>{throw Error('missing id '+id)})();doc.createElement=t=>new El(t);doc.createDocumentFragment=()=>new El('#fragment');
  const win=new El('window');let n=100;win.location={href:address};win.crypto=secure?{randomUUID:()=>uid(n++)}:{};win.CustomEvent=class{constructor(type,options){this.type=type;this.detail=options.detail}};
- win.localStorage={getItem:()=>null};
+ win.localStorage={getItem:()=>null};let timerFn=null;win.setInterval=f=>{timerFn=f;return 1};win.clearInterval=()=>{timerFn=null};
  for(const s of scripts.filter(s=>!s[1].includes('application/json')))new Function('window','globalThis','document','TextEncoder','Date',s[2])(win,win,doc,TextEncoder,TestDate);
  const api=win.HubAfDexBridge,events=api.EVENTS,ready=[],acks=[];
  doc.addEventListener(events.ready,e=>ready.push(JSON.parse(e.detail)));doc.addEventListener(events.ack,e=>acks.push(JSON.parse(e.detail)));
  const emit=(name,data)=>doc.dispatchEvent(new win.CustomEvent(name,{detail:typeof data==='string'?data:JSON.stringify(data)}));
  const hello=()=>{emit(events.hello,{});return ready.at(-1)};
- const click=id=>els[id].onclick?.();
+ const click=(id,trusted=true)=>els[id].onclick?.({isTrusted:trusted});
  const arm=()=>{click('dexBridgeOn');return hello()};
  const env=(p,o={})=>({protocol:api.PROTOCOL,version:1,receiverId:hello()?.receiverId??uid(100),requestId:uid(20000+p.source.sequence),snapshotId:p.snapshotId,senderSessionId:p.source.sessionId,sequence:p.source.sequence,payload:JSON.stringify(p),...o});
  const rawSend=raw=>{const before=acks.length;emit(events.request,raw);return acks.length===before?null:acks.at(-1)};
  const send=(p,o)=>rawSend(JSON.stringify(env(p,o)));
- return {els,doc,win,api,ready,acks,hello,click,arm,env,send,rawSend};
+ const autoApi=win.HubAfAutoSync,autoReady=[];
+ if(autoApi)doc.addEventListener(autoApi.EVENTS.ready,e=>autoReady.push(JSON.parse(e.detail)));
+ const autoHello=()=>{emit(autoApi.EVENTS.hello,{});return autoReady.at(-1)};
+ const autoSend=(p,consentId=autoHello()?.consentId)=>{const before=acks.length;emit(autoApi.EVENTS.request,{consentId,raw:JSON.stringify(env(p))});return acks.length===before?null:acks.at(-1)};
+ const advance=ms=>{clock+=ms;timerFn?.()};
+ return {els,doc,win,api,ready,acks,hello,click,arm,env,send,rawSend,autoHello,autoSend,emit,advance,hasTimer:()=>timerFn!==null};
  }
  const status=(a,s)=>{eq(a?.status,s);eq(a.cloudCommitted,false)};
  test('initial off and hello ready',()=>{const b=boot();eq(b.hello().enabled,false);eq(b.els.dexBridgeOn.disabled,false);eq(b.els.dexBridgeOff.disabled,true);eq(b.els.result.hidden,true);eq(b.els.file.disabled,false)});
@@ -72,6 +77,20 @@ async function mockSuite(html,TextEncoder,afApi=null){
  {
  const b=boot();b.arm();b.send(fixture());b.els.file.files=[{size:100,text:async()=>JSON.stringify(fixture(2,77))}];
  await b.els.file.onchange();eq(b.hello().enabled,false);eq(b.els.cards.textContent.includes('77'),true);passed.push('successful manual file preserves existing import path');
+ }
+ if(scripts.some(s=>s[2].includes('HUB v1.2.2 auto-consent adapter'))){
+ const local=(seq=1,candy=39)=>{const p=fixture(seq,candy);p.source.environmentId='authorized-local';return p};
+ const approved=()=>{const b=boot();b.arm();status(b.send(local()),'PREVIEW_APPLIED');b.click('dexAutoOn');eq(b.autoHello().enabled,true);return b};
+ test('automatic approval only after local manual receipt and trusted click',()=>{const b=boot();eq(b.els.dexAutoOn.disabled,true);b.arm();b.send(local());eq(b.els.dexAutoOn.disabled,false);b.click('dexAutoOn',false);eq(b.autoHello().enabled,false);b.click('dexAutoOn');eq(b.autoHello().enabled,true);eq(b.els.dexAutoOff.disabled,false)});
+ test('official environment cannot auto approve but manual works',()=>{const b=boot();b.arm();status(b.send(fixture()),'PREVIEW_APPLIED');b.click('dexAutoOn');eq(b.autoHello().enabled,false);eq(b.els.dexAutoOn.disabled,true)});
+ test('auto preserves recommendations, filters, search and baseline',()=>{const b=approved();b.els.farmGoal.value='discount';b.els.farmGoal.onchange();b.els.farmReference.checked=true;b.els.farmReference.onchange();b.els.search.value='#1';b.els.search.dispatchEvent({type:'input'});b.els.sort.value='candy-desc';b.els.sort.dispatchEvent({type:'change'});b.click('baselineSet');const before=b.els.baselineStatus.textContent;status(b.autoSend(local(2,70)),'PREVIEW_APPLIED');eq(b.els.farmGoal.value,'discount');eq(b.els.farmReference.checked,true);eq(b.els.search.value,'#1');eq(b.els.sort.value,'candy-desc');eq(b.els.baselineStatus.textContent,before);eq(b.els.cards.textContent.includes('70'),true)});
+ test('auto protects party selection and retains DOM',()=>{const b=approved();const c=b.els.cards.childNodes[0].childNodes.find(n=>n?.tag==='button');c.onclick();const party=b.els.partyMembers.childNodes[0];status(b.autoSend(local(2,80)),'APPLY_FAILED');eq(b.els.partyMembers.childNodes[0],party);eq(b.els.cards.textContent.includes('39'),true);eq(b.autoHello().enabled,false);eq(b.hello().enabled,true);eq(b.els.dexAutoStatus.textContent.includes('편성·기록 보호'),true)});
+ test('auto protects unapplied exclusion text and record consent',()=>{for(const id of ['usedSpecies','recordsConsent','challengeType','partyFit']){const b=approved();if(id==='usedSpecies')b.els[id].value='이상해씨';else if(id==='challengeType')b.els[id].value='grass';else b.els[id].checked=true;status(b.autoSend(local(2,88)),'APPLY_FAILED');eq(b.autoHello().enabled,false);eq(b.els.cards.textContent.includes('39'),true)}});
+ test('auto render failure rolls back and revokes',()=>{const b=approved();const old=b.els.cards.childNodes[0];b.els.cards.failNext=true;status(b.autoSend(local(2,99)),'APPLY_FAILED');eq(b.els.cards.childNodes[0],old);eq(b.autoHello().enabled,false);eq(b.hello().enabled,true)});
+ test('auto off and stale consent do not disturb new approval',()=>{const b=approved(),first=b.autoHello().consentId;b.click('dexAutoOff');eq(b.hello().enabled,true);b.click('dexAutoOn');const second=b.autoHello().consentId;eq(first===second,false);status(b.autoSend(local(2),first),'NOT_ARMED');eq(b.autoHello().consentId,second);status(b.autoSend(local(2),second),'PREVIEW_APPLIED')});
+ test('revocation matching current consent only',()=>{const b=approved(),r=b.autoHello(),event=b.win.HubAfAutoSync.EVENTS.revoke;b.emit(event,{protocol:b.api.PROTOCOL,version:1,receiverId:r.receiverId,consentId:uid(9)});eq(b.autoHello().enabled,true);b.emit(event,{protocol:b.api.PROTOCOL,version:1,receiverId:r.receiverId,consentId:r.consentId});eq(b.autoHello().enabled,false);eq(b.hello().enabled,true)});
+ test('manual import or clear or pagehide revokes auto',()=>{for(const action of ['parse','clear','pagehide']){const b=approved();if(action==='parse'){b.els.paste.value=JSON.stringify(local(2));b.click('parse')}else if(action==='pagehide')b.win.dispatchEvent({type:'pagehide'});else b.click('clear');eq(b.autoHello().enabled,false);eq(b.hello().enabled,false)}});
+ test('receipt age timer and pagehide cleanup',()=>{const b=approved();eq(b.hasTimer(),true);b.advance(15*60000);eq(b.els.dexReceiptAge.textContent.includes('오래된 관측'),true);b.win.dispatchEvent({type:'pagehide'});eq(b.hasTimer(),false);eq(b.els.dexReceiptAge.textContent,'정상 수신 이력 없음');b.win.dispatchEvent({type:'pageshow'});eq(b.hasTimer(),true)});
  }
  if(afApi)test('actual AF independent GM transport to HUB DOM mock',()=>{const b=boot(),ready=b.arm(),map=new Map();let now=fixed,n=50000;const store={get:k=>map.get(k),set:(k,v)=>map.set(k,v),del:k=>map.delete(k)},t=afApi.afDexBridgeTransport(store,()=>now,()=>uid(n++)),tab=uid(99);eq(t.renew(tab,ready.receiverId),true);const p=fixture(),q=t.enqueue(ready.receiverId,p.source.sessionId,p.source.sequence,p);const rx=t.receiver(tab,(raw)=>b.rawSend(raw),()=>{});eq(rx.step(ready.receiverId),true);status(t.consumeAck(q),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('39'),true);const p2=fixture(2,66),q2=t.enqueue(ready.receiverId,p2.source.sessionId,p2.source.sequence,p2);eq(rx.step(ready.receiverId),true);status(t.consumeAck(q2),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('66'),true);eq([...map.keys()].length,1);t.release(tab,ready.receiverId);eq([...map.keys()].length,0)});
  return passed;
