@@ -177,6 +177,7 @@ async function mockSuite(html,TextEncoder,afApi=null){
  test('v2 mode switch invalidates selection and consent',()=>{const b=boot();pasteQ(b,v2());mode(b,'2');selectQ(b);consentQ(b);mode(b,'1');eq(b.els.queuePlanWarning.hidden,true);eq(b.els.queueProposalConsent.checked,false);eq(b.els.queueProposalExport.disabled,true);b.click('queueProposalExport');eq(b.downloads.length,0)});
  test('v2 hidden and snapshot refresh reset',()=>{const b=boot();pasteQ(b,v2());mode(b,'2');selectQ(b,'hidden');consentQ(b);b.click('queueProposalExport');eq(JSON.parse(b.downloads[0].payload).items[0].priceSource,'none');selectQ(b,'discount');consentQ(b);pasteQ(b,v2());eq(b.els.queueProposalExport.disabled,true);eq(b.els.queueProposalConsent.checked,false)});
  test('v2 expired at export',()=>{const b=boot();pasteQ(b,v2());mode(b,'2');selectQ(b);consentQ(b);clock=fixed+86400001;try{b.click('queueProposalExport');eq(b.downloads.length,0);eq(b.els.queueProposalStatus.textContent.includes('24시간'),true)}finally{clock=fixed}});
+ test('v2 latest AF help and wire unchanged',()=>{const b=boot();eq(b.els.queuePlanWarning.hidden,true);pasteQ(b,v2());mode(b,'2');eq(b.els.queuePlanWarning.hidden,false);selectQ(b);consentQ(b);b.click('queueProposalExport');const p=JSON.parse(b.downloads[0].payload);eq(p.version,2);eq(Object.keys(p.items[0]).length,10);eq(b.shared.size,0);});
  }
  }
  return passed;
