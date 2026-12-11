@@ -8,8 +8,8 @@ function fixture(){return {schema:'pokerogue.af.dex',schemaVersion:1,contractRev
 function suite(api,parse,inspect,revision,fixture){
  const passed=[],eq=(a,b)=>{if(a!==b)throw Error('expected '+b+' got '+a)},test=(n,f)=>{try{f();passed.push(n)}catch(e){throw Error(n+': '+e.message)}},throws=(f,code)=>{try{f()}catch(e){eq(e.code,code);return}throw Error('expected '+code)};
  const now=Date.parse('2026-12-11T03:00:00.000Z');
- function h(){const map=new Map();let readFail=false,writeFail=false,deleteFail=false,writeOther=false;const store={getItem:k=>{if(readFail)throw Error('denied');return map.get(k)??null},setItem:(k,v)=>{if(writeFail)throw Error('quota');map.set(k,writeOther?'concurrent':v)},removeItem:k=>{if(deleteFail)throw Error('denied');map.delete(k)}};
- const a=api.create({store,parse,inspect,catalogRevision:revision,now:()=>now});
+ function h(clock=now){const map=new Map();let readFail=false,writeFail=false,deleteFail=false,writeOther=false;const store={getItem:k=>{if(readFail)throw Error('denied');return map.get(k)??null},setItem:(k,v)=>{if(writeFail)throw Error('quota');map.set(k,writeOther?'concurrent':v)},removeItem:k=>{if(deleteFail)throw Error('denied');map.delete(k)}};
+ const a=api.create({store,parse,inspect,catalogRevision:revision,now:()=>clock});
  const raw=(p=fixture())=>JSON.stringify(p),save=(p=fixture(),opts={})=>a.save({payload:raw(p),origin:'af',expected:null,...opts});return {a,map,raw,save,readFail:v=>readFail=v,writeFail:v=>writeFail=v,deleteFail:v=>deleteFail=v,writeOther:v=>writeOther=v};}
  const mutate=(p,fn)=>{fn(p);return p};
  test('exact page only',()=>{eq(api.allowed('https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/draft2.html?v=1#x'),true);for(const s of ['http://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/draft2.html','https://kssim93.github.io/other/draft2.html','https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/index.html','https://kssim93.github.io.evil/pokerogue-challenge-hub/preview/v1.2/draft2.html'])eq(api.allowed(s),false)});
@@ -30,6 +30,7 @@ function suite(api,parse,inspect,revision,fixture){
  test('catalog key warning is blocked',()=>{const x=h();throws(()=>x.save(mutate(fixture(),p=>p.starters[0].speciesKey='PIKACHU')),'CATALOG_WARNING');eq(x.a.observe(),null)});
  test('empty observations rejected',()=>{const x=h();throws(()=>x.save(mutate(fixture(),p=>{p.starters=[];p.coverage.starterIds=[]})),'UNSUPPORTED_SNAPSHOT')});
  test('future capture rejected',()=>{const x=h();throws(()=>x.save(mutate(fixture(),p=>p.capturedAt=new Date(now+300001).toISOString())),'CLOCK_UNCERTAIN')});
+ test('unrepresentable saved year cannot write unrestorable record',()=>{const x=h(Date.UTC(10000,0,1));throws(()=>x.save(),'CLOCK_UNCERTAIN');eq(x.a.observe(),null)});
  test('byte limits including multibyte input',()=>{const x=h();throws(()=>x.a.validate('가'.repeat(700000)),'PAYLOAD_SIZE');throws(()=>x.a.read('가'.repeat(1800000)),'RECORD_SIZE')});
  test('read denial non-destructive',()=>{const x=h();x.readFail(true);throws(()=>x.a.observe(),'READ_FAILED');eq(x.map.size,0)});
  test('quota failure retains previous slot in conforming mock',()=>{const x=h(),v=x.save();x.writeFail(true);throws(()=>x.save(fixture(),{expected:v.raw,replace:true}),'WRITE_FAILED');eq(x.a.observe(),v.raw)});
