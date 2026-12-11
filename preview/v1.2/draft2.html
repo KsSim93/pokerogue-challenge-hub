@@ -777,7 +777,7 @@ return Object.freeze({PROTOCOL,VERSION,EVENTS,KEYS,MAX_PAYLOAD,MAX_ENVELOPE,MAX_
      if(t-captured>DAY)fail('EXPIRED');
      const rows=recommend(report,goal,false).rows.filter(r=>r.source==='observed');
      const mapped=new Map(report.starters.map(r=>[r.speciesId,r]));
-     return {snapshot,rows:rows.flatMap(r=>{
+     return {snapshot,report,rows:rows.flatMap(r=>{
        const s=mapped.get(r.id);
        if(!s||s.owned!==true||s.mapped!==true||s.starterRootId!==s.speciesId||!Number.isSafeInteger(s.candy)||s.candy<0||s.speciesKey!==s.catalogKey||typeof s.speciesKey!=='string'||!/^[A-Z][A-Z0-9_]{0,99}$/.test(s.speciesKey))return [];
        if(goal!=='hidden'&&(!Number.isSafeInteger(r.required)||r.required<=0||s.candy>=r.required))return [];
@@ -787,6 +787,23 @@ return Object.freeze({PROTOCOL,VERSION,EVENTS,KEYS,MAX_PAYLOAD,MAX_ENVELOPE,MAX_
      })};
    }
    function candidates(raw,goal){return eligible(raw,goal).rows}
+   function diagnose(raw,goal){
+     const {rows,report}=eligible(raw,goal),observed=recommend(report,goal,false),reference=recommend(report,goal,true);
+     const referenceOnly=reference.rows.filter(r=>r.source==='reference').length;
+     const counts={referenceOnly,unknown:observed.unknown-referenceOnly,complete:observed.complete,notApplicable:observed.notApplicable,excluded:observed.excluded,root:0,candy:0,key:0,sufficient:0,invalid:0};
+     const accepted=new Set(rows.map(r=>r.speciesId)),mapped=new Map(report.starters.map(r=>[r.speciesId,r]));
+     for(const r of observed.rows){
+       if(accepted.has(r.id))continue;
+       const s=mapped.get(r.id);
+       if(!s||s.owned!==true||s.mapped!==true)counts.invalid++;
+       else if(s.starterRootId!==s.speciesId)counts.root++;
+       else if(!Number.isSafeInteger(s.candy)||s.candy<0)counts.candy++;
+       else if(s.speciesKey!==s.catalogKey||typeof s.speciesKey!=='string'||!/^[A-Z][A-Z0-9_]{0,99}$/.test(s.speciesKey))counts.key++;
+       else if(goal!=='hidden'&&Number.isSafeInteger(r.required)&&r.required>0&&s.candy>=r.required)counts.sufficient++;
+       else counts.invalid++;
+     }
+     return {rows,counts};
+   }
    function build({raw,goal,speciesId,confirm=false}={}){
      if(confirm!==true)fail('CONFIRM_REQUIRED');
      const {snapshot,rows}=eligible(raw,goal),r=rows.find(x=>x.speciesId===speciesId);
@@ -795,7 +812,7 @@ return Object.freeze({PROTOCOL,VERSION,EVENTS,KEYS,MAX_PAYLOAD,MAX_ENVELOPE,MAX_
      const p={format:FORMAT,version:VERSION,proposalId:idFactory(),createdAt:new Date(t).toISOString(),catalogRevision,snapshotId:snapshot.snapshotId,capturedAt:snapshot.capturedAt,identityStatus:'unverified',items:[{speciesId:r.speciesId,speciesKey:r.speciesKey,goal:r.goal,costReduction:r.costReduction}]};
      const out=JSON.stringify(p);parse(out,{catalogRevision,now:t});return out;
    }
-   return Object.freeze({candidates,build});
+   return Object.freeze({candidates,diagnose,build});
  }
  return Object.freeze({FORMAT,VERSION,MAX_BYTES,parse,create});
 });</script><script>(() => {
@@ -950,11 +967,13 @@ return Object.freeze({PROTOCOL,VERSION,EVENTS,KEYS,MAX_PAYLOAD,MAX_ENVELOPE,MAX_
       if(!e?.isTrusted||$('queueProposalLoad').disabled||!currentSnapshot||!queueProposal)return;
       resetQueueProposal();
       try{
-        queueRows=queueProposal.candidates(currentSnapshot.payload,$('queueProposalGoal').value);queueSnapshot=currentSnapshot;
+        const diagnosis=queueProposal.diagnose(currentSnapshot.payload,$('queueProposalGoal').value);queueRows=diagnosis.rows;queueSnapshot=currentSnapshot;
         const select=$('queueProposalSpecies');
         for(const r of queueRows){const opt=node('option',r.name+' #'+r.speciesId);opt.value=String(r.speciesId);select.append(opt);}
         select.value='';select.disabled=!queueRows.length;
-        $('queueProposalStatus').textContent=queueRows.length?'관측 후보 '+queueRows.length+'종 · 포켓몬을 선택하세요':'현재 조건에서 제안 가능한 관측 후보 없음';
+        const labels={referenceOnly:'참고 가격만 확인',unknown:'목표/가격/사탕 미확인',complete:'해금/할인 완료',notApplicable:'해당 없음',excluded:'미보유/보유 미확인/매핑 제외',root:'원종 미확인/불일치',candy:'사탕 미확인',key:'식별자 미확인/불일치',sufficient:'사탕 이미 충분',invalid:'기타 유효성 제외'};
+        const reasons=Object.entries(diagnosis.counts).filter(([,n])=>n>0).map(([k,n])=>labels[k]+' '+n+'종').join(' · ');
+        $('queueProposalStatus').textContent=(queueRows.length?'관측 후보 '+queueRows.length+'종 · 포켓몬을 선택하세요':'현재 조건에서 제안 가능한 관측 후보 없음')+(reasons?' / 제외 사유 (종별 첫 사유): '+reasons:'')+(diagnosis.counts.referenceOnly?' / 참고 가격은 예약 등록에 사용하지 않습니다.':'');
       }catch(err){resetQueueProposal(queueError(err));}
     };
     $('queueProposalExport').onclick=e=>{

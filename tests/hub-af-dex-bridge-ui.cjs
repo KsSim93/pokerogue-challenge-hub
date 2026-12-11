@@ -169,6 +169,7 @@ async function mockSuite(html,TextEncoder,afApi=null){
  test('proposal discount and clear lifecycle',()=>{const b=boot();pasteQ(b,qp());selectQ(b,'discount');consentQ(b);b.click('queueProposalExport');eq(JSON.parse(b.downloads[0].payload).items[0].costReduction,1);selectQ(b);consentQ(b);b.click('clear');eq(b.els.queueProposalLoad.disabled,true);eq(b.els.queueProposalExport.disabled,true)});
  test('proposal expires between confirmation and export',()=>{const b=boot();pasteQ(b,qp());selectQ(b);consentQ(b);clock=fixed+86400001;try{b.click('queueProposalExport');eq(b.downloads.length,0);eq(b.els.queueProposalExport.disabled,true);eq(b.els.queueProposalStatus.textContent.includes('24시간'),true)}finally{clock=fixed}});
  test('proposal new bridge receipt invalidates previous selection',()=>{const b=boot();b.arm();status(b.send(qp()),'PREVIEW_APPLIED');selectQ(b);consentQ(b);const p=qp();p.snapshotId=uid(10002);p.source.sequence=2;status(b.send(p),'PREVIEW_APPLIED');eq(b.els.queueProposalConsent.checked,false);eq(b.els.queueProposalExport.disabled,true)});
+ test('proposal reference-only diagnosis and reset',()=>{const b=boot();pasteQ(b);b.click('queueProposalLoad');eq(b.els.queueProposalStatus.textContent.includes('참고 가격만 확인 1종'),true);eq(b.els.queueProposalExport.disabled,true);eq(b.shared.size,0);b.els.queueProposalGoal.value='hidden';b.els.queueProposalGoal.onchange();eq(b.els.queueProposalStatus.textContent.includes('참고 가격만 확인'),false);});
  }
  return passed;
 }

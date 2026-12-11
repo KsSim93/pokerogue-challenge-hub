@@ -31,7 +31,7 @@
      if(t-captured>DAY)fail('EXPIRED');
      const rows=recommend(report,goal,false).rows.filter(r=>r.source==='observed');
      const mapped=new Map(report.starters.map(r=>[r.speciesId,r]));
-     return {snapshot,rows:rows.flatMap(r=>{
+     return {snapshot,report,rows:rows.flatMap(r=>{
        const s=mapped.get(r.id);
        if(!s||s.owned!==true||s.mapped!==true||s.starterRootId!==s.speciesId||!Number.isSafeInteger(s.candy)||s.candy<0||s.speciesKey!==s.catalogKey||typeof s.speciesKey!=='string'||!/^[A-Z][A-Z0-9_]{0,99}$/.test(s.speciesKey))return [];
        if(goal!=='hidden'&&(!Number.isSafeInteger(r.required)||r.required<=0||s.candy>=r.required))return [];
@@ -41,6 +41,23 @@
      })};
    }
    function candidates(raw,goal){return eligible(raw,goal).rows}
+   function diagnose(raw,goal){
+     const {rows,report}=eligible(raw,goal),observed=recommend(report,goal,false),reference=recommend(report,goal,true);
+     const referenceOnly=reference.rows.filter(r=>r.source==='reference').length;
+     const counts={referenceOnly,unknown:observed.unknown-referenceOnly,complete:observed.complete,notApplicable:observed.notApplicable,excluded:observed.excluded,root:0,candy:0,key:0,sufficient:0,invalid:0};
+     const accepted=new Set(rows.map(r=>r.speciesId)),mapped=new Map(report.starters.map(r=>[r.speciesId,r]));
+     for(const r of observed.rows){
+       if(accepted.has(r.id))continue;
+       const s=mapped.get(r.id);
+       if(!s||s.owned!==true||s.mapped!==true)counts.invalid++;
+       else if(s.starterRootId!==s.speciesId)counts.root++;
+       else if(!Number.isSafeInteger(s.candy)||s.candy<0)counts.candy++;
+       else if(s.speciesKey!==s.catalogKey||typeof s.speciesKey!=='string'||!/^[A-Z][A-Z0-9_]{0,99}$/.test(s.speciesKey))counts.key++;
+       else if(goal!=='hidden'&&Number.isSafeInteger(r.required)&&r.required>0&&s.candy>=r.required)counts.sufficient++;
+       else counts.invalid++;
+     }
+     return {rows,counts};
+   }
    function build({raw,goal,speciesId,confirm=false}={}){
      if(confirm!==true)fail('CONFIRM_REQUIRED');
      const {snapshot,rows}=eligible(raw,goal),r=rows.find(x=>x.speciesId===speciesId);
@@ -49,7 +66,7 @@
      const p={format:FORMAT,version:VERSION,proposalId:idFactory(),createdAt:new Date(t).toISOString(),catalogRevision,snapshotId:snapshot.snapshotId,capturedAt:snapshot.capturedAt,identityStatus:'unverified',items:[{speciesId:r.speciesId,speciesKey:r.speciesKey,goal:r.goal,costReduction:r.costReduction}]};
      const out=JSON.stringify(p);parse(out,{catalogRevision,now:t});return out;
    }
-   return Object.freeze({candidates,build});
+   return Object.freeze({candidates,diagnose,build});
  }
  return Object.freeze({FORMAT,VERSION,MAX_BYTES,parse,create});
 });
