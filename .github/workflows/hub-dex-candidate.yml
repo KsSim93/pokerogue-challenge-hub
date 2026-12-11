@@ -1,7 +1,7 @@
 name: HUB dex candidate verification
 on:
   push:
-    branches: ['preview/v1.2.6-cloud-dex']
+    branches: ['preview/v1.2.6-cloud-dex', 'preview/v1.2.7-queue-handoff']
   workflow_dispatch:
 permissions:
   contents: read

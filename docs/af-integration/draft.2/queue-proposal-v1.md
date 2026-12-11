@@ -22,3 +22,7 @@ items 원소: speciesId(양의 안전 정수), speciesKey(정확한 enum), goal(
 ## 1차 구현 결과
 - HUB 제안 생성/엄격 파싱 코어 `src/hub-af-queue-proposal.js`, 테스트 `tests/hub-af-queue-proposal.cjs` 추가. 실제 내장 schema/report/catalog/local validator 및 HubAfFarm.recommendations 연결, 관측 가격만 허용, 18/18 V8 모의 통과. 초기 합성 테스트에서 TextEncoder 미주입 및 스키마 위반 사례(적용 불가 특성 unlocked 값, 최대 할인 nextReductionCandy)를 수정 후 통과. 실제 Node/브라우저 미실행.
 - 사용자 화면 및 AF importer는 아직 미구현. AF 계약 협의 전 자동 전송/실행/저장 없음. 기존 HUB 화면/운영 Firebase/AF 파일 변경 없음. 이 브랜치는 #20 P2 수정본 b981134 기반.
+
+## 2차 HUB 파일 제안 UI
+- 별도 후보 확인 버튼, 관측 목표/정확한 포켓몬 선택, 명시 계정 확인 및 다운로드. 현재 도감·목표 변경/초기화 시 선택·동의 폐기, 다운로드 직전 strict 재검증 및 24시간 제한. 기존 도감/예약/저장소/Firebase/자동 전송 불변. AF 계약 회신 전 후보 UI이며 미배포.
+- 기존 실제 HTML DOM mock에 파일 생성/신뢰 클릭/관측 제외/목표·도감 변경/만료/초기화 회귀 추가. v1.2.7 브랜치도 Node 및 demo Firestore CI 대상.
