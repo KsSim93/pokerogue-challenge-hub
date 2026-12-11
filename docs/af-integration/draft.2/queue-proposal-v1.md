@@ -18,3 +18,7 @@ items 원소: speciesId(양의 안전 정수), speciesKey(정확한 enum), goal(
 - 예약 적용은 AF 정지 상태 및 명시 안전 편집 경계에서만, 기존 queue state/활성 목표/우선 실행 설정/게임 세이브는 변경하지 않음. 기존 afQueueSave 경로와 직전 목록 일치 검증, 실패 시 기존 목록 유지. 이후 파밍 실행은 별도 기존 사용자 동작.
 - 재전송 ID는 세션 내 중복 차단, 재시작 후에도 동일 speciesId 기존 예약 충돌로 차단. 별도의 자동 실행 권한 없음.
 - HUB와 AF 각각 초안 리뷰, strict 공통 fixture, 실제 제품 코드 교차/기존 회귀/브라우저 시험 후 계약 확정. 공식 환경 사용 가능 여부 및 출시 정책 별도 검토.
+
+## 1차 구현 결과
+- HUB 제안 생성/엄격 파싱 코어 `src/hub-af-queue-proposal.js`, 테스트 `tests/hub-af-queue-proposal.cjs` 추가. 실제 내장 schema/report/catalog/local validator 및 HubAfFarm.recommendations 연결, 관측 가격만 허용, 18/18 V8 모의 통과. 초기 합성 테스트에서 TextEncoder 미주입 및 스키마 위반 사례(적용 불가 특성 unlocked 값, 최대 할인 nextReductionCandy)를 수정 후 통과. 실제 Node/브라우저 미실행.
+- 사용자 화면 및 AF importer는 아직 미구현. AF 계약 협의 전 자동 전송/실행/저장 없음. 기존 HUB 화면/운영 Firebase/AF 파일 변경 없음. 이 브랜치는 #20 P2 수정본 b981134 기반.
