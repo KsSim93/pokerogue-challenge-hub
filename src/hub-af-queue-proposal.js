@@ -18,7 +18,8 @@
    const made=date(p.createdAt),captured=date(p.capturedAt);
    if(made===null||captured===null||made>now+SKEW||captured>made+SKEW||captured>now+SKEW)fail('CLOCK');
    if(now-made>DAY||made-captured>DAY)fail('EXPIRED');
-   const q=p.items[0];if(!exact(q,['speciesId','speciesKey','goal','costReduction'])||!Number.isSafeInteger(q.speciesId)||q.speciesId<=0||typeof q.speciesKey!=='string'||!/^[A-Z0-9_]{1,100}$/.test(q.speciesKey)||!['passive','discount','hidden'].includes(q.goal)||(q.goal==='discount'?![1,2].includes(q.costReduction):q.costReduction!==0))fail('GOAL');
+   if(now-captured>DAY)fail('STALE_SNAPSHOT');
+   const q=p.items[0];if(!exact(q,['speciesId','speciesKey','goal','costReduction'])||!Number.isSafeInteger(q.speciesId)||q.speciesId<=0||typeof q.speciesKey!=='string'||!/^[A-Z][A-Z0-9_]{0,99}$/.test(q.speciesKey)||!['passive','discount','hidden'].includes(q.goal)||(q.goal==='discount'?![1,2].includes(q.costReduction):q.costReduction!==0))fail('GOAL');
    return p;
  }
  function create({validate,recommend,catalogRevision,now=()=>Date.now(),idFactory}){
@@ -32,7 +33,8 @@
      const mapped=new Map(report.starters.map(r=>[r.speciesId,r]));
      return {snapshot,rows:rows.flatMap(r=>{
        const s=mapped.get(r.id);
-       if(!s||s.owned!==true||s.mapped!==true||s.speciesKey!==s.catalogKey||typeof s.speciesKey!=='string'||!/^[A-Z0-9_]{1,100}$/.test(s.speciesKey))return [];
+       if(!s||s.owned!==true||s.mapped!==true||s.starterRootId!==s.speciesId||!Number.isSafeInteger(s.candy)||s.candy<0||s.speciesKey!==s.catalogKey||typeof s.speciesKey!=='string'||!/^[A-Z][A-Z0-9_]{0,99}$/.test(s.speciesKey))return [];
+       if(goal!=='hidden'&&(!Number.isSafeInteger(r.required)||r.required<=0||s.candy>=r.required))return [];
        const costReduction=goal==='discount'?s.cost.reductionStage+1:0;
        if(goal==='discount'&&![1,2].includes(costReduction))return [];
        return [{speciesId:r.id,speciesKey:s.speciesKey,name:r.name,goal,costReduction,candy:r.candy,missing:r.missing,required:r.required}];

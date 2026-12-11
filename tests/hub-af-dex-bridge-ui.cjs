@@ -159,7 +159,7 @@ async function mockSuite(html,TextEncoder,afApi=null){
  if(afApi)test('actual AF independent GM transport to HUB DOM mock',()=>{const b=boot(),ready=b.arm(),map=new Map();let now=fixed,n=50000;const store={get:k=>map.get(k),set:(k,v)=>map.set(k,v),del:k=>map.delete(k)},t=afApi.afDexBridgeTransport(store,()=>now,()=>uid(n++)),tab=uid(99);eq(t.renew(tab,ready.receiverId),true);const p=fixture(),q=t.enqueue(ready.receiverId,p.source.sessionId,p.source.sequence,p);const rx=t.receiver(tab,(raw)=>b.rawSend(raw),()=>{});eq(rx.step(ready.receiverId),true);status(t.consumeAck(q),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('39'),true);const p2=fixture(2,66),q2=t.enqueue(ready.receiverId,p2.source.sessionId,p2.source.sequence,p2);eq(rx.step(ready.receiverId),true);status(t.consumeAck(q2),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('66'),true);eq([...map.keys()].length,1);t.release(tab,ready.receiverId);eq([...map.keys()].length,0)});
 
  if(scripts.some(s=>s[2].includes('Draft queue proposal only:'))){
- const qp=()=>{const p=fixture();p.starters[0].passive.requiredCandy=35;p.starters[0].cost.nextReductionCandy=20;return p};
+ const qp=()=>{const p=fixture();p.starters[0].passive.requiredCandy=45;p.starters[0].cost.nextReductionCandy=50;return p};
  const pasteQ=(b,p=fixture())=>{b.els.paste.value=JSON.stringify(p);b.click('parse')};
  const consentQ=b=>{b.els.queueProposalConsent.checked=true;b.els.queueProposalConsent.onchange()};
  const selectQ=(b,goal='passive')=>{b.els.queueProposalGoal.value=goal;b.els.queueProposalGoal.onchange();b.click('queueProposalLoad');b.els.queueProposalSpecies.value='1';b.els.queueProposalSpecies.onchange();};
