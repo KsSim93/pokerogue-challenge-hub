@@ -23,7 +23,7 @@ async function mockSuite(html,TextEncoder,afApi=null){
   dispatchEvent(e){for(const f of this.listeners[e.type]??[])f(e);return true}
   scrollIntoView(){}
  }
- function boot(address=url,secure=true){
+ function boot(address=url,secure=true,shared=new Map(),faults={}){
  const els={},body=html.slice(0,html.indexOf('<script'));
  for(const m of body.matchAll(/<(\w+)[^>]*\bid="([^"]+)"[^>]*>/g)){
    const x=els[m[2]]=new El(m[1],m[2]);x.hidden=/\bhidden\b/.test(m[0].replace(/id="[^"]+"/,''));x.disabled=/\bdisabled\b/.test(m[0]);x.checked=/\bchecked\b/.test(m[0]);const v=m[0].match(/\bvalue="([^"]*)"/);if(v)x.value=v[1];
@@ -34,18 +34,25 @@ async function mockSuite(html,TextEncoder,afApi=null){
  for(const s of scripts.filter(s=>s[1].includes('application/json'))){const id=s[1].match(/id="([^"]+)"/)[1];els[id]=new El('script',id);els[id].textContent=s[2];}
  const doc=new El('document');doc.getElementById=id=>els[id]??(()=>{throw Error('missing id '+id)})();doc.createElement=t=>new El(t);doc.createDocumentFragment=()=>new El('#fragment');
  const win=new El('window');let n=100;win.location={href:address};win.crypto=secure?{randomUUID:()=>uid(n++)}:{};win.CustomEvent=class{constructor(type,options){this.type=type;this.detail=options.detail}};
- win.localStorage={getItem:()=>null};
+ const downloads=[],revoked=[];let exported=null;
+ const storage={getItem:k=>{if(faults.read)throw Error('denied');return shared.get(k)??null},setItem:(k,v)=>{if(faults.write)throw Error('quota');shared.set(k,v)},removeItem:k=>{if(faults.remove)throw Error('denied');shared.delete(k)}};
+ if(faults.access)Object.defineProperty(win,'localStorage',{get(){throw Error('denied')}});else win.localStorage=storage;
+ win.Blob=class{constructor(parts){this.parts=parts}};
+ win.URL={createObjectURL:b=>{exported=b.parts.join('');return 'blob:test'},revokeObjectURL:u=>revoked.push(u)};
+ win.setTimeout=fn=>{fn();return 1};
+ doc.body=new El('body');doc.body.appendChild=el=>doc.body.append(el);
+ const make=doc.createElement;doc.createElement=t=>{const e=make(t);if(t==='a'){e.click=()=>downloads.push({href:e.href,filename:e.download,payload:exported});e.remove=()=>{doc.body.childNodes=doc.body.childNodes.filter(x=>x!==e)}}return e};
  for(const s of scripts.filter(s=>!s[1].includes('application/json')))new Function('window','globalThis','document','TextEncoder','Date',s[2])(win,win,doc,TextEncoder,TestDate);
  const api=win.HubAfDexBridge,events=api.EVENTS,ready=[],acks=[];
  doc.addEventListener(events.ready,e=>ready.push(JSON.parse(e.detail)));doc.addEventListener(events.ack,e=>acks.push(JSON.parse(e.detail)));
  const emit=(name,data)=>doc.dispatchEvent(new win.CustomEvent(name,{detail:typeof data==='string'?data:JSON.stringify(data)}));
  const hello=()=>{emit(events.hello,{});return ready.at(-1)};
- const click=id=>els[id].onclick?.();
+ const click=(id,trusted=true)=>els[id].onclick?.({isTrusted:trusted});
  const arm=()=>{click('dexBridgeOn');return hello()};
  const env=(p,o={})=>({protocol:api.PROTOCOL,version:1,receiverId:hello()?.receiverId??uid(100),requestId:uid(20000+p.source.sequence),snapshotId:p.snapshotId,senderSessionId:p.source.sessionId,sequence:p.source.sequence,payload:JSON.stringify(p),...o});
  const rawSend=raw=>{const before=acks.length;emit(events.request,raw);return acks.length===before?null:acks.at(-1)};
  const send=(p,o)=>rawSend(JSON.stringify(env(p,o)));
- return {els,doc,win,api,ready,acks,hello,click,arm,env,send,rawSend};
+ return {els,doc,win,api,ready,acks,hello,click,arm,env,send,rawSend,shared,faults,downloads,revoked};
  }
  const status=(a,s)=>{eq(a?.status,s);eq(a.cloudCommitted,false)};
  test('initial off and hello ready',()=>{const b=boot();eq(b.hello().enabled,false);eq(b.els.dexBridgeOn.disabled,false);eq(b.els.dexBridgeOff.disabled,true);eq(b.els.result.hidden,true);eq(b.els.file.disabled,false)});
@@ -72,6 +79,29 @@ async function mockSuite(html,TextEncoder,afApi=null){
  {
  const b=boot();b.arm();b.send(fixture());b.els.file.files=[{size:100,text:async()=>JSON.stringify(fixture(2,77))}];
  await b.els.file.onchange();eq(b.hello().enabled,false);eq(b.els.cards.textContent.includes('77'),true);passed.push('successful manual file preserves existing import path');
+ }
+ if(scripts.some(s=>s[2].includes('Explicit single-slot draft.2 local archive'))){
+ const KEY='pokerogue.challenge.hub.draft2.local.v1';
+ const check=(b,id,v=true)=>{b.els[id].checked=v;b.els[id].onchange?.()};
+ const paste=(b,p=fixture())=>{b.els.paste.value=JSON.stringify(p);b.click('parse')};
+ const save=(b,replace=false)=>{check(b,'localDexConsent');if(replace)check(b,'localDexReplace');b.click('localDexSave')};
+ const stored=b=>JSON.parse(b.shared.get(KEY));
+ test('initial state and no implicit persistence',()=>{const b=boot();eq(b.els.localDexSave.disabled,true);eq(b.els.localDexRestore.disabled,true);paste(b);eq(b.shared.size,0);eq(b.els.localDexConsent.disabled,false);eq(b.els.localDexSave.disabled,true)});
+ test('explicit trusted save only',()=>{const b=boot();paste(b);b.click('localDexSave');eq(b.shared.size,0);check(b,'localDexConsent');b.click('localDexSave',false);eq(b.shared.size,0);b.click('localDexSave');eq(stored(b).origin,'file');eq(stored(b).payload,JSON.stringify(fixture()));eq(b.els.localDexConsent.checked,false)});
+ test('new receiver receipt does not overwrite or inherit consent',()=>{const b=boot();b.arm();status(b.send(fixture()),'PREVIEW_APPLIED');save(b);const old=b.shared.get(KEY);check(b,'localDexConsent');check(b,'localDexReplace');status(b.send(fixture(2,66)),'PREVIEW_APPLIED');eq(b.shared.get(KEY),old);eq(b.els.localDexConsent.checked,false);eq(b.els.localDexReplace.checked,false);eq(b.els.localDexSave.disabled,true);save(b,true);eq(JSON.parse(stored(b).payload).starters[0].candy,66);eq(stored(b).origin,'af')});
+ test('reload restores only on explicit trusted click and never arms bridge',()=>{const b=boot();b.arm();b.send(fixture());save(b);const next=boot(url,true,b.shared);eq(next.els.result.hidden,true);eq(next.els.localDexRestore.disabled,false);next.click('localDexRestore',false);eq(next.els.result.hidden,true);next.arm();next.click('localDexRestore');eq(next.els.result.hidden,false);eq(next.hello().enabled,false);eq(next.els.cards.textContent.includes('39'),true);eq(next.els.dexBridgeMeta.textContent.includes('마지막 정상 수신 없음'),true);eq(next.els.localDexCurrent.textContent.includes('저장본 복원'),true);eq(next.els.localDexSave.disabled,true)});
+ test('clear preview enables restore and does not delete archive',()=>{const b=boot();paste(b);save(b);const old=b.shared.get(KEY);eq(b.els.localDexRestore.disabled,true);b.click('localDexRestore');eq(b.els.result.hidden,false);b.click('clear');eq(b.els.localDexRestore.disabled,false);eq(b.shared.get(KEY),old);b.click('localDexRestore');eq(b.els.cards.textContent.includes('39'),true)});
+ test('delete archive requires consent and leaves preview',()=>{const b=boot();paste(b);save(b);b.shared.set('other','keep');b.click('localDexDelete');eq(b.shared.has(KEY),true);check(b,'localDexDeleteConsent');b.click('localDexDelete',false);eq(b.shared.has(KEY),true);b.click('localDexDelete');eq(b.shared.has(KEY),false);eq(b.shared.get('other'),'keep');eq(b.els.result.hidden,false);eq(b.els.cards.textContent.includes('39'),true)});
+ test('cross-tab storage event clears approvals without changing preview',()=>{const b=boot();paste(b);save(b);check(b,'localDexConsent');check(b,'localDexReplace');const other=boot(url,true,b.shared);paste(other,fixture(2,77));save(other,true);b.win.dispatchEvent({type:'storage',key:KEY});eq(b.els.localDexConsent.checked,false);eq(b.els.localDexReplace.checked,false);eq(b.els.cards.textContent.includes('39'),true);eq(JSON.parse(stored(b).payload).starters[0].candy,77)});
+ test('stale observed slot cannot overwrite newer value without storage event',()=>{const b=boot();paste(b);save(b);check(b,'localDexConsent');check(b,'localDexReplace');b.shared.set(KEY,'other');b.click('localDexSave');eq(b.shared.get(KEY),'other');eq(b.els.localDexConsent.checked,false);eq(b.els.localDexStatus.textContent.includes('다른 탭'),true)});
+ test('corrupt archive blocked, explicit delete works',()=>{const m=new Map([[KEY,'{broken']]),b=boot(url,true,m);eq(b.els.localDexRestore.disabled,true);eq(b.els.localDexStored.textContent.includes('검증 실패'),true);check(b,'localDexDeleteConsent');b.click('localDexDelete');eq(m.has(KEY),false)});
+ test('storage access/read denied retains manual and bridge paths',()=>{for(const faults of [{access:true},{read:true}]){const b=boot(url,true,new Map(),faults);paste(b);eq(b.els.result.hidden,false);eq(b.els.localDexSave.disabled,true);b.arm();status(b.send(fixture(2,77)),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('77'),true)}});
+ test('quota failure retains existing data and UI',()=>{const b=boot();paste(b);save(b);const old=b.shared.get(KEY);paste(b,fixture(2,88));b.faults.write=true;save(b,true);eq(b.shared.get(KEY),old);eq(b.els.cards.textContent.includes('88'),true);eq(b.els.localDexStatus.textContent.includes('저장 실패'),true)});
+ test('failed manual and rejected AF do not become save candidates',()=>{const b=boot();paste(b);b.els.paste.value='{}';b.click('parse');b.arm();const bad=fixture(2,90);bad.starters[0].speciesKey='PIKACHU';status(b.send(bad),'VALIDATION_WARNING');save(b);eq(JSON.parse(stored(b).payload).starters[0].candy,39)});
+ test('stored restore render failure retains archive and empty preview',()=>{const b=boot();paste(b);save(b);b.click('clear');const old=b.shared.get(KEY);b.els.cards.failNext=true;b.click('localDexRestore');eq(b.shared.get(KEY),old);eq(b.els.result.hidden,true);eq(b.els.localDexRestore.disabled,false);b.click('localDexRestore');eq(b.els.result.hidden,false)});
+ test('export exact validated payload, no writes and URL cleanup',()=>{const b=boot();paste(b);b.click('localDexExport',false);eq(b.downloads.length,0);b.click('localDexExport');eq(b.downloads.length,1);eq(b.downloads[0].payload,JSON.stringify(fixture()));eq(b.downloads[0].filename.endsWith('.json'),true);eq(b.revoked.length,1);eq(b.shared.size,0)});
+ test('pagehide retains storage and bfcache resumes without restoring',()=>{const b=boot();paste(b);save(b);const old=b.shared.get(KEY);b.win.dispatchEvent({type:'pagehide'});eq(b.shared.get(KEY),old);eq(b.els.result.hidden,true);b.win.dispatchEvent({type:'pageshow',persisted:true});eq(b.els.localDexRestore.disabled,false);eq(b.els.result.hidden,true)});
+ test('full catalog local save and restore',()=>{const b=boot(),p=fixture();p.starters=Object.entries(catalog).filter(([,v])=>v.starter).map(([k,v])=>({...fixture().starters[0],speciesId:+k,speciesKey:v.key,starterRootId:+k}));p.dexSpecies=Object.entries(catalog).map(([k,v])=>({speciesId:+k,speciesKey:v.key,starterRootId:null,caught:null,forms:null}));p.coverage.starterIds=p.starters.map(x=>x.speciesId);p.coverage.dexSpeciesIds=p.dexSpecies.map(x=>x.speciesId);b.arm();status(b.send(p),'PREVIEW_APPLIED');save(b);eq(stored(b).payload,JSON.stringify(p));const next=boot(url,true,b.shared);next.click('localDexRestore');eq(next.els.starterMetrics.textContent.includes('572'),true);eq(next.els.dexMetrics.textContent.includes('1084'),true)});
  }
  if(afApi)test('actual AF independent GM transport to HUB DOM mock',()=>{const b=boot(),ready=b.arm(),map=new Map();let now=fixed,n=50000;const store={get:k=>map.get(k),set:(k,v)=>map.set(k,v),del:k=>map.delete(k)},t=afApi.afDexBridgeTransport(store,()=>now,()=>uid(n++)),tab=uid(99);eq(t.renew(tab,ready.receiverId),true);const p=fixture(),q=t.enqueue(ready.receiverId,p.source.sessionId,p.source.sequence,p);const rx=t.receiver(tab,(raw)=>b.rawSend(raw),()=>{});eq(rx.step(ready.receiverId),true);status(t.consumeAck(q),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('39'),true);const p2=fixture(2,66),q2=t.enqueue(ready.receiverId,p2.source.sessionId,p2.source.sequence,p2);eq(rx.step(ready.receiverId),true);status(t.consumeAck(q2),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('66'),true);eq([...map.keys()].length,1);t.release(tab,ready.receiverId);eq([...map.keys()].length,0)});
  return passed;
