@@ -1,0 +1,119 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {channel} = require('../src/hub-af-queue-feedback.js');
+const id = n => '00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+function setup(){
+  let time = 1800000000000;
+  const saved = {state:'saved',proposalId:id(1),observationId:id(2),sessionId:id(3),
+    deviceId:id(4),receiverId:id(5),speciesId:1,savedAt:time,goalKeys:['passive','hidden']};
+  const lease = {...saved,consent:true,sameAccount:true};
+  const open = () => channel(saved,()=>({until:time+20000,...lease}),()=>time);
+  const tx = open(), rx = open();
+  const send = (seq=1,active=true,done=false,candy=40) => tx.encode(seq,seq*5000,active,{
+    candy,need:40,complete:done,rows:[{key:'passive',done:true},{key:'hidden',done}],
+    collectionRows:[{key:'egg',done:false}],name:'private',key:'private'
+  });
+  return {saved,lease,tx,rx,send,open,advance:n=>time+=n};
+}
+const edit = (raw,patch) => JSON.stringify({...JSON.parse(raw),...patch});
+test('복합 목표는 사탕 충족만으로 완료되지 않으며 알기술과 개인 정보는 제외',()=>{
+  const {send,rx}=setup();
+  const raw=send();
+  assert.doesNotMatch(raw,/private|egg|sameAccount/);
+  rx.receive(raw);
+  assert.match(rx.summary(),/진행 중 · 충족 조건 1\/2 · 사탕 40\/40/);
+  rx.receive(send(2,false)); assert.match(rx.summary(),/일시정지/);
+  rx.receive(send(3,false,true)); assert.match(rx.summary(),/예약 목표 완료/);
+  assert.throws(()=>rx.receive(send(4)),/CLOSED/);
+});
+test('관측 누락이나 추적 전용 상태는 실패가 아님',()=>{
+  const {tx,rx,send,advance}=setup();
+  for(const s of [null,{trackOnly:true}])assert.equal(tx.encode(1,0,false,s),null);
+  rx.receive(send());advance(300000);
+  assert.equal(rx.summary(),'새 관측 대기');
+  assert.throws(()=>rx.receive(send(2).replace('1800000300000','1800000000000')),/STALE/);
+});
+test('허용된 종료 사유만 회신하고 종료 후 갱신 차단',()=>{
+  for(const why of ['JOB_REMOVED','GOALS_CHANGED','RUN_FAILED']){
+    const {tx,rx,send}=setup();
+    assert.throws(()=>tx.encode(1,0,false,null,'stack trace'),/FAILURE/);
+    rx.receive(tx.encode(1,0,false,null,why));
+    assert.match(rx.summary(),/예약 실패/);
+    assert.throws(()=>rx.receive(send(2)),/CLOSED/);
+  }
+});
+for(const key of ['proposalId','observationId','sessionId','deviceId','receiverId','speciesId']){
+  test(key+' 불일치 시 같은 종 재등록 등 다른 예약으로 회신하지 않음',()=>{
+    const {send,rx,lease}=setup(), raw=send();
+    const other=key==='speciesId'?2:id(9);
+    assert.throws(()=>rx.receive(edit(raw,{[key]:other})),/BINDING/);
+    lease[key]=other;
+    assert.throws(()=>rx.receive(raw),/DISCONNECTED/);
+    assert.throws(()=>send(),/DISCONNECTED/);
+  });
+}
+test('미저장·동의 철회·계정 변경·연결 만료 시 읽기와 송수신 차단',()=>{
+  for(const patch of [{consent:false},{sameAccount:false},{sameAccount:null},{until:1800000000000}]){
+    const {lease,rx,send,saved,open}=setup(),raw=send();
+    saved.state='preview';assert.throws(open,/REGISTRATION/);
+    rx.receive(raw);Object.assign(lease,patch);
+    for(const fn of [rx.summary,()=>rx.receive(raw),()=>send(2)])assert.throws(fn,/DISCONNECTED/);
+  }
+});
+test('재전송·역순·누적 시간 역행 시 기존 표시 보존',()=>{
+  const {rx,send}=setup();
+  const p=rx.receive(send(2));
+  assert.throws(()=>{p.goals.hidden=true},TypeError);
+  for(const raw of [send(1),send(2),edit(send(3),{elapsedMs:0})])assert.throws(()=>rx.receive(raw),/REPLAY/);
+  assert.match(rx.summary(),/1\/2/);
+});
+test('필드 주입, 일부 목표만 완료, 모순된 수량, 비정상 본문 거절',()=>{
+  const {rx,send}=setup();
+  for(const patch of [{email:'private'},{candy:-1},{goals:{passive:true},state:'completed'},
+    {goals:{hidden:null,passive:true}},{state:'completed'},{goals:{hidden:true,passive:true},state:'completed',candy:0}]){
+    assert.throws(()=>rx.receive(edit(send(),patch)));
+  }
+  for(const raw of ['{','가'.repeat(700)])assert.throws(()=>rx.receive(raw));
+  assert.equal(rx.summary(),'예약 관측 대기');
+});
+
+// Optional pinned, local AF checkout only. No userscript boot or live game.
+if (process.env.AF_FEEDBACK_SOURCE) test('AF #88 실제 목표 판정과 통계 관측 교차 검증',()=>{
+  const bytes = require('node:fs').readFileSync(process.env.AF_FEEDBACK_SOURCE);
+  const hash = require('node:crypto').createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+  assert.equal(hash,'2568137816b18e828554ad23e721ec9289db2c0f');
+  const source=bytes.toString();
+  const block=(start,end)=>{
+    const a=source.indexOf(start), b=source.indexOf(end,a);
+    assert.ok(a>=0 && b>a);
+    return source.slice(a,b);
+  };
+  const api=new Function('bit',[
+    source.match(/const PASSIVE_COST=\[[^;]+;/)[0],
+    block('  function afQueueCheck(', '  // Reserve up to three'),
+    block('  function afQueueGoalStatus(', '  function afQueueSearch('),
+    block('  function afQueueStatsKey(', '  const AF_QUEUE_STATS_KEY='),
+    'return {afQueueCheck,afQueueStatsKey,afQueueStatsObserve,afQueueStatsRead};'
+  ].join('\n'))(Boolean);
+  const d={candyCount:40,passiveAttr:0,abilityAttr:1};
+  const sc={gameData:{starterData:{1:d},dexData:{1:{caughtAttr:1}}},speciesDataRegistry:{getStarterCost:()=>1}};
+  const job={speciesId:1,goals:{candy:null,passive:true,hidden:true,natures:[],costReduction:0}};
+  const {tx,rx,advance}=setup();
+  const rows=[];
+  for(let i=1;i<=3;i++){
+    advance(5000);
+    if(i===3)d.abilityAttr=5;
+    const status=api.afQueueCheck(sc,job);
+    api.afQueueStatsObserve(rows,[{key:api.afQueueStatsKey(job),name:'mock',active:true,
+      candy:status.candy,complete:status.complete}],i*5000);
+    const r=rows[0];
+    const reply=rx.receive(tx.encode(i,r.elapsedMs,r.active,status));
+    assert.equal(reply.state,i===3?'completed':'active');
+    assert.equal(reply.elapsedMs,(i-1)*5000);
+    assert.equal(reply.goals.hidden,i===3);
+    assert.equal(reply.goals.passive,true);
+    assert.equal(d.passiveAttr,0);
+  }
+  assert.equal(api.afQueueStatsRead({schema:1,rows})[0].completedAt,15000);
+});
