@@ -2,7 +2,7 @@
  * trusted adapter; this core has no GM, game, network or storage authority. */
 (function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./hub-af-queue-feedback.js'):root.HubAfQueueFeedback,typeof module==='object'&&module.exports?require('./hub-af-ability-plan-v3.js'):root.HubAfAbilityPlanV3);if(typeof module==='object'&&module.exports)module.exports=api;else root.HubAfCycle=api;})(globalThis,function(feedback,ability){
  'use strict';
- const uuid=s=>typeof s==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{12}$/.test(s);
+ const uuid=s=>typeof s==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(s);
  const nat=n=>Number.isSafeInteger(n)&&n>=0;
  const pos=n=>nat(n)&&n>0;
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
