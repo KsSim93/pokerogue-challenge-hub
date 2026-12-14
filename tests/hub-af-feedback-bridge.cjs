@@ -131,3 +131,34 @@ test('타 기기·다른 예약·만료된 기록은 과거 화면에도 표시 
     assert.equal(f.text(),'예약 관측 대기');assert.equal(f.cache.size,0);
   }
 });
+
+function candidates(f) {
+  const {sessionId,deviceId}=f.lease;
+  const dex={schema:'pokerogue.af.dex',schemaVersion:1,contractRevision:'draft.2',
+    snapshotId:'00000000-0000-4000-8000-000000000009',source:{sessionId,deviceId},
+    capturedAt:new Date(f.args.now()).toISOString()};
+  const plan={candidates:()=>[1,4,7,25].map(speciesId=>({goal:'passive',speciesId,name:'후보'+speciesId,missing:10}))};
+  return {raw:JSON.stringify(dex),plan,goal:'passive',queued:[4]};
+}
+test('완료 후 최신 도감 후보 중 방금 완료·기존 예약 제외, 자동 등록 없음',()=>{
+  const f=fixture(),panel=f.mount();
+  assert.equal(panel.suggest(candidates(f)),null);
+  f.status.complete=true;f.status.rows[1].done=true;
+  const old=candidates(f);f.tx.publish(f.job,f.stats,f.status);f.tick();
+  assert.throws(()=>panel.suggest(old),/STALE/);
+  const next=candidates(f);
+  assert.equal(panel.suggest(next).speciesId,7);
+  f.tick();assert.match(f.text(),/후보7 #7 · 패시브 · 사탕 10개 부족/);
+  assert.equal(f.data.size,1);
+  f.tick(300000);assert.doesNotMatch(f.text(),/다음 후보/);
+});
+test('다른 기기, 불명확한 목록, 저장본 완료는 추천에서 제외',()=>{
+  const f=fixture();f.lease.localConsent=true;const panel=f.mount();
+  f.status.complete=true;f.status.rows[1].done=true;f.tx.publish(f.job,f.stats,f.status);f.tick();
+  const opt=candidates(f);
+  assert.throws(()=>panel.suggest({...opt,queued:[null]}),/QUEUE/);
+  assert.throws(()=>panel.suggest({...opt,raw:opt.raw.replace(f.lease.deviceId,'other')}),/BINDING/);
+  assert.equal(panel.suggest({...opt,queued:[4,7,25]}),null);
+  f.events.get('pagehide')();
+  assert.equal(f.mount().suggest(opt),null);
+});

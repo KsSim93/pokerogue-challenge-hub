@@ -163,7 +163,28 @@
       const balance = last.need > 0 ? ' · 사탕 ' + (last.candy ?? '?') + '/' + last.need : '';
       return prefix + label + ' · 충족 조건 ' + rows.filter(Boolean).length + '/' + rows.length + balance;
     }
-    return Object.freeze({encode,receive,summary,checkpoint,restore,history});
+    // Only a fresh completion can unlock a suggestion. The trusted caller
+    // supplies the current accepted draft.2 and the complete AF queue IDs.
+    function recommendNext({raw,plan,goal,queued}) {
+      const t=authorized();
+      if (restored || last?.state !== 'completed') return null;
+      check(typeof raw==='string' && raw.length<=2097152 && new TextEncoder().encode(raw).length<=2097152,'SIZE');
+      let dex;
+      try { dex=JSON.parse(raw); } catch { check(false,'JSON'); }
+      check(dex?.schema==='pokerogue.af.dex' && dex.schemaVersion===1 && dex.contractRevision==='draft.2' &&
+        uuid(dex.snapshotId) && dex.source?.sessionId===ids.sessionId && dex.source.deviceId===ids.deviceId,'BINDING');
+      const captured=Date.parse(dex.capturedAt);
+      check(Number.isFinite(captured) && captured>last.at && captured<=t && t-captured<300000,'STALE');
+      check(['passive','discount','hidden'].includes(goal) && Array.isArray(queued) &&
+        queued.length<=50 && queued.every(id=>natural(id)&&id>0),'QUEUE');
+      const excluded=new Set([...queued,ids.speciesId]);
+      const row=plan.candidates(raw,goal).find(r=>r.goal===goal && natural(r.speciesId) &&
+        r.speciesId>0 && !excluded.has(r.speciesId));
+      authorized();
+      return row ? Object.freeze({snapshotId:dex.snapshotId,speciesId:row.speciesId,
+        goal,name:row.name,missing:row.missing,expiresAt:captured+300000}) : null;
+    }
+    return Object.freeze({encode,receive,summary,checkpoint,restore,history,recommendNext});
   }
   return Object.freeze({channel,fromSaved});
 });

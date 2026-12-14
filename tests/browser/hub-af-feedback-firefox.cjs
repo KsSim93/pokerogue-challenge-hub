@@ -37,7 +37,7 @@ const url = 'https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/draf
       },start);
     }
     for(const page of [hub,af]) await init(page);
-    await hub.evaluate(()=>HubAfFeedbackBridge.mount({...sample.args,doc:document,win:window,storage:localStorage}) && true);
+    await hub.evaluate(()=>{sample.panel=HubAfFeedbackBridge.mount({...sample.args,doc:document,win:window,storage:localStorage});});
     await af.evaluate(()=>{sample.tx=HubAfFeedbackBridge.sender(sample.args)});
     const panel=hub.locator('#afQueueProgress');
     assert.match(await panel.textContent(),/관측 대기/);
@@ -52,6 +52,14 @@ const url = 'https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/draf
       await hub.waitForFunction(label=>document.getElementById('afQueueProgress')?.textContent.includes(label),
         done?'예약 목표 완료':'진행 중',{timeout:12000});
     }
+    await hub.evaluate(()=>{
+      const {sessionId,deviceId}=sample.lease;
+      const raw=JSON.stringify({schema:'pokerogue.af.dex',schemaVersion:1,contractRevision:'draft.2',
+        source:{sessionId,deviceId},snapshotId:crypto.randomUUID(),capturedAt:new Date().toISOString()});
+      const plan={candidates:()=>[1,4,7].map(speciesId=>({speciesId,name:'후보'+speciesId,goal:'passive',missing:10}))};
+      sample.panel.suggest({raw,plan,goal:'passive',queued:[4]});
+    });
+    assert.match(await panel.textContent(),/후보7 #7 .*등록 전 확인 필요/);
     await hub.reload();
     await init(hub);
     assert.equal(await panel.count(),0);
@@ -66,7 +74,7 @@ const url = 'https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/draf
     await hub.evaluate(()=>{sample.lease.sameAccount=false});
     await panel.waitFor({state:'detached',timeout:12000});
     assert.deepEqual(errors,[]);
-    console.log('PASS Firefox 390x844 / two isolated tabs / mock GM / progress, completion, reload, reconfirm, disconnect');
+    console.log('PASS Firefox 390x844 / two isolated tabs / mock GM / progress, completion, next candidate, reload, reconfirm, disconnect');
     await ctx.close();
 }
 module.exports=runFeedback;

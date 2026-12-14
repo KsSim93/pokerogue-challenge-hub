@@ -65,7 +65,7 @@
   function mount({reply, pending, live, gm, doc, win, now = Date.now, storage = null}) {
     const rx = core.fromSaved(reply,pending,live,now);
     const key = keyFor({receiverId:pending.receiverId,observationId:reply.receipt.observationId});
-    return panel({rx,key,gm,doc,win,live,storage,registration:{...reply.receipt,deviceId:pending.deviceId}});
+    return panel({rx,now,key,gm,doc,win,live,storage,registration:{...reply.receipt,deviceId:pending.deviceId}});
   }
 
   // A fresh AF registration and a trusted confirmation in this session are mandatory.
@@ -78,12 +78,12 @@
         t-lease.confirmedAt >= 300000 || lease.confirmedAt < registration.savedAt ||
         lease.sessionId !== registration.sessionId || lease.receiverId !== registration.receiverId ||
         lease.confirmedObservationId !== registration.observationId) throw Error('CONFIRM');
-    return panel({rx,key:keyFor(registration),registration,live,gm,doc,win,storage,restarting:true});
+    return panel({rx,now,key:keyFor(registration),registration,live,gm,doc,win,storage,restarting:true});
   }
 
-  function panel({rx,key,registration,live,gm,doc,win,storage,restarting=false}) {
+  function panel({rx,now,key,registration,live,gm,doc,win,storage,restarting=false}) {
     const cacheKey='af.hub.history.v1.'+registration.deviceId+'.'+registration.observationId;
-    let history=null;
+    let history=null, suggestion=null;
     const anchor = doc.getElementById('queueDirectStatus');
     if (!anchor || doc.getElementById('afQueueProgress')) throw Error('PANEL');
     const el = doc.createElement('p');
@@ -131,6 +131,8 @@
           try { text = rx.history(history)+' · 새 관측 대기'; }
           catch { history=null; clearCache(); }
         }
+        if (suggestion && now()>=suggestion.until) suggestion=null;
+        if (suggestion) text+=suggestion.label;
         if (el.textContent !== text) el.textContent = text;
       } catch {
         clearCache();
@@ -152,7 +154,19 @@
       timer = win.setInterval(tick,5000);
       tick();
     } catch (e) { dispose(); throw e; }
-    return Object.freeze({dispose});
+    function suggest(options) {
+      if (stopped) return null;
+      suggestion=null;
+      el.textContent=rx.summary();
+      const row=rx.recommendNext(options);
+      if (!row) return null;
+      const goal={passive:'패시브',discount:'할인',hidden:'숨겨진 특성'}[row.goal];
+      const need=row.missing===null?'':' · 사탕 '+row.missing+'개 부족';
+      suggestion={until:row.expiresAt,label:' · 다음 후보 '+row.name+' #'+row.speciesId+' · '+goal+need+' · 등록 전 확인 필요'};
+      el.textContent=rx.summary()+suggestion.label;
+      return row;
+    }
+    return Object.freeze({dispose,suggest});
   }
   return Object.freeze({sender,mount,reconnect});
 });

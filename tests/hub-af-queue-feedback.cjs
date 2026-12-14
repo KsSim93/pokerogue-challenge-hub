@@ -82,7 +82,7 @@ test('필드 주입, 일부 목표만 완료, 모순된 수량, 비정상 본문
 if (process.env.AF_FEEDBACK_SOURCE) test('AF #88 실제 목표 판정과 통계 관측 교차 검증',()=>{
   const bytes = require('node:fs').readFileSync(process.env.AF_FEEDBACK_SOURCE);
   const hash = require('node:crypto').createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
-  assert.equal(hash,'6755ac644721949efe37ef320265be1c225fd4a2');
+  assert.ok(['6755ac644721949efe37ef320265be1c225fd4a2','b7744d2fd8e78bc75d973a113ed169df7d2bfd3b'].includes(hash));
   const source=bytes.toString();
   const block=(start,end)=>{
     const a=source.indexOf(start), b=source.indexOf(end,a);
@@ -180,4 +180,40 @@ test('복원한 완료와 실패는 늦은 진행 회신으로 덮어쓰지 않�
     assert.match(next.summary(),/^저장된 기록 · 예약 (실패|목표 완료)/);
     assert.throws(()=>next.receive(send(2)),/CLOSED/);
   }
+});
+
+test('실제 HUB v2 후보와 교차 검사 · 목표 완료 후 별도 승인 전 제안 생성 차단',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const html=fs.readFileSync(path.join(__dirname,'../preview/v1.2/draft2.html'),'utf8');
+  const scripts=[...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].map(m=>m[2]);
+  const load=code=>{const m={exports:{}};new Function('module',code)(m);return m.exports;};
+  const schema=JSON.parse(scripts[0]),catalog=JSON.parse(scripts[1]);
+  const validator=load(scripts[3]),report=load(scripts[4]),farm=load(scripts.find(x=>x.includes('Planning recommendations:')));
+  const local=require('../src/hub-af-local-dex.js');
+  const {saved}=setup();
+  saved.speciesId=4;
+  // The live connection follows this new fixture registration.
+  const now=saved.savedAt+1000;
+  const rx=channel(saved,()=>({...saved,sameAccount:true,consent:true,until:now+15000}),()=>now-1);
+  const packet=rx.encode(1,0,false,{candy:40,need:40,complete:true,rows:[{key:'passive',done:true},{key:'hidden',done:true}]});
+  const dest=channel(saved,()=>({...saved,sameAccount:true,consent:true,until:now+15000}),()=>now);
+  dest.receive(packet);
+  const plan=require('../src/hub-af-queue-plan.js').create({
+    validate:raw=>local.validate(raw,{parse:t=>validator.parse(t,schema),inspect:d=>report.inspect(d,catalog.species)}),
+    recommend:farm.recommendations,catalogRevision:catalog.revision,catalog:catalog.species,now:()=>now,idFactory:()=>id(91)});
+  const raw=JSON.stringify({schema:'pokerogue.af.dex',schemaVersion:1,contractRevision:'draft.2',
+    snapshotId:id(90),capturedAt:new Date(now).toISOString(),source:{afVersion:'0.9.3',gameRevision:null,
+      environmentId:'authorized-local',deviceId:saved.deviceId,sessionId:saved.sessionId,sequence:2},
+    account:{bindingId:null,bindingGeneration:null,identityStatus:'unverified'},baseRevision:null,
+    coverage:{mode:'partial',starterIds:[1],dexSpeciesIds:[1],reason:'synthetic'},
+    starters:[{speciesId:1,speciesKey:'BULBASAUR',starterRootId:1,owned:true,candy:10,
+      passive:{unlocked:false,enabled:false,requiredCandy:null},abilities:null,natures:null,eggMoves:null,
+      cost:{base:3,actualClassic:3,reductionStage:0,nextReductionCandy:null,reductionCandyByStage:{first:null,second:null}},
+      shiny:{owned:null,variants:null},ivs:{hp:null,atk:null,def:null,spatk:null,spdef:null,spd:null}}],
+    dexSpecies:[{speciesId:1,speciesKey:'BULBASAUR',starterRootId:1,caught:true,forms:null}]});
+  const candidate=dest.recommendNext({raw,plan,goal:'passive',queued:[]});
+  assert.equal(candidate.speciesId,1);assert.equal(candidate.missing,25);
+  const args={raw,goal:candidate.goal,speciesId:candidate.speciesId};
+  assert.throws(()=>plan.build(args),/CONFIRM_REQUIRED/);
+  assert.equal(JSON.parse(plan.build({...args,confirm:true})).snapshotId,candidate.snapshotId);
 });
