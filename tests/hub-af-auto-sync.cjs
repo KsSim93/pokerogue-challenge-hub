@@ -13,8 +13,8 @@ function suite(auto,api,parse,inspect){
  function fixture(seq=1,candy=39,environmentId='authorized-local'){
  return {schema:'pokerogue.af.dex',schemaVersion:1,contractRevision:'draft.2',snapshotId:id(10000+seq),capturedAt:new Date(now).toISOString(),source:{afVersion:'0.9.3',gameRevision:null,environmentId,deviceId:id(1),sessionId:id(2),sequence:seq},account:{bindingId:null,bindingGeneration:null,identityStatus:'unverified'},baseRevision:null,coverage:{mode:'partial',starterIds:[1],dexSpeciesIds:[1],reason:'synthetic'},starters:[{speciesId:1,speciesKey:'BULBASAUR',starterRootId:1,owned:true,candy,passive:{unlocked:false,enabled:false,requiredCandy:null},abilities:null,natures:null,eggMoves:null,cost:{base:3,actualClassic:3,reductionStage:0,nextReductionCandy:null,reductionCandyByStage:{first:null,second:null}},shiny:{owned:null,variants:null},ivs:{hp:null,atk:null,def:null,spatk:null,spdef:null,spd:null}}],dexSpecies:[{speciesId:1,speciesKey:'BULBASAUR',starterRootId:1,caught:true,forms:null}]};
  }
- function h(){let next=100,editing=false,fail=false,visible=null,applies=0,mode=null;
- const b=auto.create(api,{parse,inspect,idFactory:()=>id(next++),now:()=>now,protect:()=>editing,apply:(r,p,a)=>{if(fail)throw Error('mock failure');visible=r;applies++;mode=a}});
+ function h(allowAutomatic=true){let next=100,editing=false,fail=false,visible=null,applies=0,mode=null;
+ const b=auto.create(api,{parse,inspect,allowAutomatic,idFactory:()=>id(next++),now:()=>now,protect:()=>editing,apply:(r,p,a)=>{if(fail)throw Error('mock failure');visible=r;applies++;mode=a}});
  b.arm();
  const env=(p,o={})=>({protocol:api.PROTOCOL,version:1,receiverId:b.ready().receiverId,requestId:id(20000+p.source.sequence),snapshotId:p.snapshotId,senderSessionId:p.source.sessionId,sequence:p.source.sequence,payload:JSON.stringify(p),...o});
  const send=(p,o)=>b.receive(JSON.stringify(env(p,o)));
@@ -46,6 +46,7 @@ function suite(auto,api,parse,inspect){
  test('malformed outer and invalid UTF8 size ignored',()=>{const a=h();a.approve();for(const s of ['{}','null',JSON.stringify({consentId:id(1),raw:'{}',x:1}),JSON.stringify({consentId:id(1),raw:'가'.repeat(2500000)})])eq(a.b.receiveAuto(s),null);eq(a.b.autoReady().enabled,true)});
  test('schema warnings revoke auto only',()=>{const a=h();a.approve();const p=fixture(2);p.starters[0].speciesKey='PIKACHU';st(a.sendAuto(p),'VALIDATION_WARNING');eq(a.b.autoReady().enabled,false);eq(a.b.state().count,1)});
  test('256 combined receipt cap revokes auto',()=>{const a=h();a.approve();for(let i=2;i<=255;i++)st(a.send(fixture(i)),'PREVIEW_APPLIED');st(a.sendAuto(fixture(256)),'PREVIEW_APPLIED');eq(a.b.state().count,256);eq(a.b.autoReady().enabled,false);eq(a.b.autoState().canApprove,false);st(a.send(fixture(257)),'REARM_REQUIRED')});
+ test('release gate blocks approval and forged auto while manual remains available',()=>{for(const env of ['authorized-local','pokerogue-web']){const a=h(false);st(a.send(fixture(1,39,env)),'PREVIEW_APPLIED');eq(a.b.autoState().canApprove,false);throws(()=>a.b.approve());eq(a.b.autoReady().enabled,false);st(a.sendAuto(fixture(2,88,env),id(9)),'NOT_ARMED');eq(a.visible().starters[0].candy,39);eq(a.b.state().count,1);st(a.send(fixture(2,88,env)),'PREVIEW_APPLIED');eq(a.visible().starters[0].candy,88)}});
  return passed;
 }
 const passed=suite(auto,api,t=>validator.parse(t,schema),p=>report.inspect(p,catalog));console.log(passed.length+' tests passed',passed);

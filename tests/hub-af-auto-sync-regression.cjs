@@ -110,4 +110,5 @@ function repeated(N,data,TextEncoder){
  b.click('clear');eq(b.els.result.hidden,true,'clear');eq(b.autoHello().enabled,false,'auto off');eq(b.els.cards.childNodes.length,0,'cards cleared');eq(b.els.farmRows.childNodes.length,0,'farm cleared');b.win.dispatchEvent({type:'pagehide'});eq(b.hasTimer(),false,'timer cleared');
  return {receipts:32,simulatedMinutes:155,bytes:sizeBytes,wallMs:Date.now()-started,minMs:Math.min(...times),maxMs:Math.max(...times),firstNodes:samples[0],lastNodes:samples.at(-1),minNodes:Math.min(...samples),maxNodes:Math.max(...samples),listenerCount:firstListeners};
 }
-const N=harness(html,TextEncoder),O=harness(old,TextEncoder),{passed,data}=regression(N,O);console.log(passed.length+' differential cases passed',passed);console.log(repeated(N,data,TextEncoder));
+const N=harness(html,TextEncoder),O=harness(old,TextEncoder),{passed,data}=regression(N,O);console.log(passed.length+' differential cases passed',passed);// Exercise the existing experimental automatic path only in an isolated synthetic fixture.
+const autoFixture=html.replace('const AUTOMATIC_RECEIPT_ENABLED=false;','const AUTOMATIC_RECEIPT_ENABLED=true;');console.log(repeated(harness(autoFixture,TextEncoder),data,TextEncoder));

@@ -13,7 +13,7 @@
  // Candidate receive allowlist only; not proof of official service permission.
  // Environment IDs are assertions, not authentication; AF must enforce the actual permitted environment.
  const eligibleEnvironment=id=>id==='authorized-local'||id==='pokerogue-web';
- function create(api,{parse,inspect,apply,protect=()=>false,idFactory,now=()=>Date.now()}){
+ function create(api,{parse,inspect,apply,protect=()=>false,idFactory,now=()=>Date.now(),allowAutomatic=true}){
    let consent=null,lastConsent=null,binding=null,operation=null,appliedBinding=null,reason='OFF';
    const core=api.create({parse:t=>{
      const p=parse(t);
@@ -26,7 +26,7 @@
    },idFactory,now});
    const ack=(x,status)=>({protocol:api.PROTOCOL,version:api.VERSION,receiverId:x.receiverId,requestId:x.requestId,snapshotId:x.snapshotId,senderSessionId:x.senderSessionId,sequence:x.sequence,status,cloudCommitted:false});
    const ready=()=>core.ready(),state=()=>core.state();
-   const canApprove=()=>!operation&&ready().enabled&&eligibleEnvironment(binding?.environmentId)&&state().count>0&&state().count<api.MAX_RECEIPTS;
+   const canApprove=()=>allowAutomatic===true&&!operation&&ready().enabled&&eligibleEnvironment(binding?.environmentId)&&state().count>0&&state().count<api.MAX_RECEIPTS;
    const autoReady=()=>({protocol:api.PROTOCOL,version:api.VERSION,receiverId:ready().receiverId,enabled:consent!==null,mode:'auto-preview-v1',consentId:consent, senderSessionId:consent?binding.senderSessionId:null,deviceId:consent?binding.deviceId:null,environmentId:consent?binding.environmentId:null});
    const autoState=()=>({enabled:consent!==null,canApprove:canApprove()&&!consent,reason});
    function revoke(why='OFF'){consent=null;reason=why;return autoReady();}
@@ -55,7 +55,7 @@
      const x=decodeObject(outer,MAX_OUTER,['consentId','raw']);if(!x||!uuid(x.consentId))return null;
      const req=api.decode(x.raw);if(!req)return null;
      // Stale approval or other receiver cannot cancel a newer approval.
-     if(!consent||x.consentId!==consent||req.receiverId!==ready().receiverId)return ack(req,'NOT_ARMED');
+     if(allowAutomatic!==true||!consent||x.consentId!==consent||req.receiverId!==ready().receiverId)return ack(req,'NOT_ARMED');
      if(req.senderSessionId!==binding.senderSessionId){revoke('SESSION_MISMATCH');return ack(req,'SESSION_MISMATCH')}
      if(operation)return ack(req,'APPLY_FAILED');
      const result=run(x.raw,'auto');
