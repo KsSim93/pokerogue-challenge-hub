@@ -1,7 +1,7 @@
 name: HUB dex candidate verification
 on:
   push:
-    branches: ['preview/v1.2.6-cloud-dex', 'preview/v1.2.7-queue-handoff', 'preview/v1.2.8-queue-plan']
+    branches: ['main', 'preview/v1.2.*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -67,3 +67,5 @@ jobs:
           node "$RUNNER_TEMP/hub-browser/node_modules/playwright/cli.js" install --with-deps firefox
       - name: Actual Firefox integration on unmodified release candidate
         run: NODE_PATH="$RUNNER_TEMP/hub-browser/node_modules" timeout 120s node tests/browser/hub-release-firefox.cjs
+      - name: Actual Firefox home navigation and legacy record isolation
+        run: NODE_PATH="$RUNNER_TEMP/hub-browser/node_modules" timeout 120s node tests/browser/hub-home-firefox.cjs
