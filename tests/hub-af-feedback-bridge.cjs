@@ -162,3 +162,42 @@ test('다른 기기, 불명확한 목록, 저장본 완료는 추천에서 제�
   f.events.get('pagehide')();
   assert.equal(f.mount().suggest(opt),null);
 });
+
+function completedPanel(){
+  const f=fixture(),panel=f.mount();
+  f.status.complete=true;f.status.rows[1].done=true;f.tx.publish(f.job,f.stats,f.status);f.tick();
+  const current=candidates(f),calls=[];
+  current.plan.build=args=>{calls.push(args);return 'proposal'};
+  const row=panel.suggest(current);
+  const approve={confirm:true,readCurrent:()=>current};
+  return {f,panel,current,calls,row,approve};
+}
+test('표시한 후보 확인 1회만 허용하고 전송과 AF 저장은 하지 않음',()=>{
+  const {f,panel,current,calls,row,approve}=completedPanel();
+  assert.throws(()=>panel.buildNext(row),/CONFIRM_REQUIRED/);
+  assert.throws(()=>panel.buildNext({...row},approve),/NO_SUGGESTION/);
+  assert.equal(panel.buildNext(row,approve),'proposal');
+  assert.deepEqual(calls,[{raw:current.raw,goal:'passive',speciesId:7,confirm:true}]);
+  assert.throws(()=>panel.buildNext(row,approve),/NO_SUGGESTION/);
+  assert.doesNotMatch(f.text(),/다음 후보/);
+  assert.equal(f.data.size,1);
+});
+test('확인 직전 예약·도감·목표·최상위 후보 변경 시 기존 확인 폐기',()=>{
+  for(const change of [o=>o.queued.push(7),o=>o.queued.push(25),o=>o.raw+=' ',
+    o=>o.goal='hidden',o=>o.plan.candidates=()=>[]]){
+    const {panel,current,calls,row,approve}=completedPanel();
+    change(current);
+    assert.throws(()=>panel.buildNext(row,approve),/CHANGED/);
+    assert.throws(()=>panel.buildNext(row,approve),/NO_SUGGESTION/);
+    assert.equal(calls.length,0);
+  }
+});
+test('계정 변경·동의 철회·시간 경과·페이지 종료·후보 교체 후 이전 확인 거부',()=>{
+  for(const change of [x=>x.f.lease.sameAccount=false,x=>x.f.lease.consent=false,
+    x=>x.f.tick(300000),x=>x.panel.dispose(),x=>x.panel.suggest(x.current)]){
+    const x=completedPanel();
+    change(x);
+    assert.throws(()=>x.panel.buildNext(x.row,x.approve),/DISCONNECTED|NO_SUGGESTION/);
+    assert.equal(x.calls.length,0);
+  }
+});

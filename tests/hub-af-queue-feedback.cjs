@@ -220,5 +220,25 @@ test('실제 HUB v2 후보와 교차 검사 · 목표 완료 후 별도 승인 �
   assert.equal(candidate.speciesId,1);assert.equal(candidate.missing,25);
   const args={raw,goal:candidate.goal,speciesId:candidate.speciesId};
   assert.throws(()=>plan.build(args),/CONFIRM_REQUIRED/);
-  assert.equal(JSON.parse(plan.build({...args,confirm:true})).snapshotId,candidate.snapshotId);
+  const bridge=require('../src/hub-af-feedback-bridge.js');
+  const pending={...saved,until:now+20000};
+  const {proposalId,observationId,speciesId,savedAt}=saved;
+  const reply={state:'saved',id:proposalId,receiver:saved.receiverId,until:pending.until,
+    receipt:{proposalId,observationId,speciesId,savedAt}};
+  const anchor={after:el=>{el.isConnected=true}};
+  const panel=bridge.mount({pending,reply,now:()=>now,
+    live:()=>({...pending,sameAccount:true,consent:true}),gm:{get:()=>packet},
+    doc:{getElementById:k=>k==='queueDirectStatus'?anchor:null,
+      createElement:()=>({style:{},setAttribute(){},remove(){}})},
+    win:{setInterval(){},clearInterval(){},addEventListener(){},removeEventListener(){}}});
+  const current={raw,plan,goal:'passive',queued:[4]};
+  const row=panel.suggest(current);
+  const proposal=JSON.parse(panel.buildNext(row,{confirm:true,readCurrent:()=>current}));
+  assert.equal(proposal.version,2);
+  assert.equal(proposal.snapshotId,candidate.snapshotId);
+  assert.equal(proposal.items.length,1);
+  assert.equal(proposal.items[0].speciesId,1);
+  assert.equal(proposal.items[0].requiredCandy,35);
+  assert.equal(proposal.identityStatus,'unverified');
+  panel.dispose();
 });

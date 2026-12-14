@@ -100,6 +100,7 @@
     function dispose() {
       if (stopped) return;
       stopped = true;
+      suggestion = null;
       if (timer !== null) win.clearInterval(timer);
       win.removeEventListener('pagehide',dispose);
       el.textContent = '';
@@ -162,11 +163,34 @@
       if (!row) return null;
       const goal={passive:'패시브',discount:'할인',hidden:'숨겨진 특성'}[row.goal];
       const need=row.missing===null?'':' · 사탕 '+row.missing+'개 부족';
-      suggestion={until:row.expiresAt,label:' · 다음 후보 '+row.name+' #'+row.speciesId+' · '+goal+need+' · 등록 전 확인 필요'};
+      suggestion={row,raw:options.raw,plan:options.plan,queued:[...options.queued],until:row.expiresAt,label:' · 다음 후보 '+row.name+' #'+row.speciesId+' · '+goal+need+' · 등록 전 확인 필요'};
       el.textContent=rx.summary()+suggestion.label;
       return row;
     }
-    return Object.freeze({dispose,suggest});
+    // Only the trusted confirmation handler may supply current inputs.
+    // Consume before revalidation so a stale click cannot select a replacement.
+    function buildNext(row, {confirm, readCurrent} = {}) {
+      if (stopped || !suggestion || suggestion.row !== row) throw Error('NO_SUGGESTION');
+      if (confirm !== true || typeof readCurrent !== 'function') throw Error('CONFIRM_REQUIRED');
+      const shown = suggestion;
+      suggestion = null;
+      tick();
+      if (stopped) throw Error('DISCONNECTED');
+      const current = readCurrent();
+      const {raw,goal,queued} = current ?? {};
+      if (raw !== shown.raw || goal !== row.goal || !Array.isArray(queued) ||
+          queued.length !== shown.queued.length || !shown.queued.every((id,i)=>queued[i] === id))
+        throw Error('CHANGED');
+      const plan = shown.plan;
+      const next = rx.recommendNext({raw,goal,queued,plan});
+      if (!next || next.speciesId !== row.speciesId || next.missing !== row.missing ||
+          next.name !== row.name || stopped || suggestion) throw Error('CHANGED');
+      const proposal = plan.build({raw,goal,speciesId:row.speciesId,confirm:true});
+      rx.summary();
+      if (stopped || suggestion || now() >= shown.until) throw Error('STALE');
+      return proposal;
+    }
+    return Object.freeze({dispose,suggest,buildNext});
   }
   return Object.freeze({sender,mount,reconnect});
 });
