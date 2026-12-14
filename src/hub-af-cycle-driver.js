@@ -7,7 +7,7 @@ function create({binding,gm,readGrant,receipt,goalKeys,maxJobs,deadline,validate
  let core=null,live=null,pending=null,buffer=null,lastProgress=null,lastCheckpoint=null,lastPacket=null,closed=false,reason=null,busy=false,phase='connecting',clock=-1,next=null;
  const status=()=>Object.freeze({phase:closed?'stopped':phase,reason,cycle:core?.status()??null,next,progress:lastPacket});
  const report=()=>{try{onStatus(status());}catch{}};
- const stop=code=>{if(closed)return null;closed=true;reason=code;try{const uncertain=['waitingSave','waitingStart'].includes(core?.status().phase);if(uncertain)persist();core?.stop();if(!uncertain)persist();}catch{}if(!endpoint.stop())reason='CANCEL_UNCERTAIN';observer.stop();report();return null;};
+ const stop=code=>{if(closed)return null;closed=true;reason=code;try{core?.stop();persist();}catch{}if(!endpoint.stop())reason='CANCEL_UNCERTAIN';observer.stop();report();return null;};
  function persist(){if(!core)return;const raw=core.checkpoint();if(raw!==lastCheckpoint){saveCheckpoint(raw);lastCheckpoint=raw;}}
  function tick(){
   if(closed||busy)return null;busy=true;
@@ -66,7 +66,7 @@ function mount({panel,win,readReadiness=()=>null,createDriver=null,readHistory=(
   current.textContent=v?.cycle?.current?'#'+v.cycle.current:'—';next.textContent=v?.next?'#'+v.next:'—';
   const goals=v?.progress?.goals;progress.textContent=goals?Object.entries(goals).map(([k,done])=>({ability0:'일반 1',ability1:'일반 2',hidden:'숨특'}[k]??k)+': '+(done?'완료':'미해금')).join(' / '):'—';
   let view=null;try{view=readHistory();}catch{}
-  history.textContent=view?.historical===true?'이전 순환 #'+view.current+' · 완료 '+view.completed.length+'마리 · 재승인 필요 (자동 재실행 없음)':'이전 순환 기록 없음';
+  history.textContent=view?.historical===true?'이전 순환 #'+view.current+' · 완료 '+view.completed.length+'마리 · 재승인 필요 (자동 재실행 없음)'+(view.uncertain?' · 저장/실행 응답 미확인: AF 예약 직접 확인':''):'이전 순환 기록 없음';
  }
  function end(code='USER_STOP'){
   if(active){try{active.stop(code);}catch{}last=active.status();active=null;activeContext=null;}
