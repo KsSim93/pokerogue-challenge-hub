@@ -79,17 +79,28 @@ test('필드 주입, 일부 목표만 완료, 모순된 수량, 비정상 본문
 });
 
 // Optional pinned, local AF checkout only. No userscript boot or live game.
-if (process.env.AF_FEEDBACK_SOURCE) test('AF #88 실제 목표 판정과 통계 관측 교차 검증',()=>{
+const nextQueueHash='75063f534b17bfcb86c317fa4be1973e2044873f';
+function readAF(){
+  if(!process.env.AF_FEEDBACK_SOURCE)return {};
   const bytes = require('node:fs').readFileSync(process.env.AF_FEEDBACK_SOURCE);
   const hash = require('node:crypto').createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
   const localHash='381ba776a521f8efa9cb86f76cf3d5ac8ac0f041';
-  assert.ok([localHash,'6755ac644721949efe37ef320265be1c225fd4a2','b7744d2fd8e78bc75d973a113ed169df7d2bfd3b'].includes(hash));
+  assert.ok([nextQueueHash,localHash,'6755ac644721949efe37ef320265be1c225fd4a2','b7744d2fd8e78bc75d973a113ed169df7d2bfd3b'].includes(hash));
   const source=bytes.toString();
   const block=(start,end)=>{
     const a=source.indexOf(start), b=source.indexOf(end,a);
     assert.ok(a>=0 && b>a);
     return source.slice(a,b);
   };
+  if(hash===nextQueueHash){
+    return {source,block,hash,localHash,checkNextQueue:new Function('afQueue','afQueueProposalFail',
+      block('  function afNextQueueCheck(', '  function afDirectCheck(')+';return afNextQueueCheck;')};
+  }
+  return {source,block,hash,localHash};
+}
+const afFixture=readAF();
+if (process.env.AF_FEEDBACK_SOURCE) test('AF #88 실제 목표 판정과 통계 관측 교차 검증',()=>{
+  const {source,block,hash,localHash}=afFixture;
   const api=new Function('bit',[
     source.match(/const PASSIVE_COST=\[[^;]+;/)[0],
     block('  function afQueueCheck(', '  // Reserve up to three'),
@@ -105,7 +116,7 @@ if (process.env.AF_FEEDBACK_SOURCE) test('AF #88 실제 목표 판정과 통계 
   const {proposalId,observationId,speciesId,savedAt}=saved;
   job.hubReceipt={proposalId,observationId,speciesId,savedAt};
   let t=savedAt;
-  const localChannel=hash===localHash?new Function(
+  const localChannel=[nextQueueHash,localHash].includes(hash)?new Function(
     block('  const afLocalProgressKey=', '  function afDexBridgeHubBoot(')+';return afLocalChannel;')():null;
   const localTx=localChannel?.(saved,()=>({...saved,until:t+20000,consent:true,localConfirmed:true}),()=>t);
   const data=new Map();
@@ -240,5 +251,16 @@ test('실제 HUB v2 후보와 교차 검사 · 목표 완료 후 별도 승인 �
   assert.equal(proposal.items[0].speciesId,1);
   assert.equal(proposal.items[0].requiredCandy,35);
   assert.equal(proposal.identityStatus,'unverified');
+  const {checkNextQueue}=afFixture;
+  if(checkNextQueue){
+    const queue=[{speciesId:4}];
+    const verify=checkNextQueue(queue,code=>{throw Error(code)});
+    const request={nextQueue:current.queued.join(',')};
+    verify(request,proposal);
+    queue.push({speciesId:7});
+    assert.throws(()=>verify(request,proposal),/CHANGED/);
+    queue.push({speciesId:1});
+    assert.throws(()=>verify({nextQueue:'4,7,1'},proposal),/CHANGED/);
+  }
   panel.dispose();
 });
