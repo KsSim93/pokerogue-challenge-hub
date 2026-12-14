@@ -8,7 +8,7 @@ const nat=x=>Number.isSafeInteger(x)&&x>=0;
 const exact=(x,ks)=>!!x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
 const fields=['cycleId','deviceId','sessionId','receiverId'];
 const kinds=['capture','send','start'];
-const max=4194304;
+const max=4194304, RETENTION=86400000;
 const check=(ok,code)=>{if(!ok)throw Object.assign(Error(code),{code});};
 const pack=x=>{const s=JSON.stringify(x);check(typeof s==='string'&&s.length<=max&&new TextEncoder().encode(s).length<=max,'SIZE');return s;};
 const parse=s=>{check(typeof s==='string'&&s.length<=max&&new TextEncoder().encode(s).length<=max,'SIZE');return JSON.parse(s);};
@@ -20,6 +20,7 @@ function create({role,binding,gm,readGrant,execute,now=Date.now}={}){
  const stop=code=>{closed=true;reason=code;pending=null;return null;};
  function auth(){
    const t=now(),g=readGrant();check(nat(t)&&t>=clock,'CLOCK');clock=t;
+   check(read('retired')===null,'RETIRED');
    check(g?.sameAccount===true&&g.afConsent===true&&g.hubConsent===true&&g.singleOwner===true&&fields.every(k=>g[k]===binding[k])&&nat(g.until)&&g.until>t&&g.until<=t+25000,'GRANT');
    return t;
  }
@@ -66,5 +67,30 @@ function create({role,binding,gm,readGrant,execute,now=Date.now}={}){
  });}
  return Object.freeze({send,poll,stop:()=>stop('USER_STOP'),status:()=>Object.freeze({closed,reason,sequence:seq,pending:pending?.sequence??null})});
 }
-return Object.freeze({create});
+// Explicit maintenance only; caller is a trusted realm with independently
+// established maintenance authority. Never delete a fresh or malformed box.
+// Tombstone is written and verified BEFORE payload deletion. It is permanent
+// and the normal authorization path refuses this UUID after retirement.
+function retire({binding,gm,confirmed=false,now=Date.now}={}){
+ check(confirmed===true&&exact(binding,fields)&&fields.every(k=>uuid(binding[k]))&&['get','set','del'].every(k=>typeof gm?.[k]==='function'),'MAINTENANCE');
+ const t=now();check(nat(t),'CLOCK');
+ const p='af.hub.cycle.mailbox.v1.'+binding.cycleId+'.',keys=['command','claim','reply'],get=k=>gm.get(p+k,null);
+ const old=get('retired');
+ if(old!==null){
+   const v=parse(old);check(exact(v,['version','cycleId','retiredAt'])&&v.version===1&&v.cycleId===binding.cycleId&&nat(v.retiredAt)&&v.retiredAt<=t,'RETIRED');
+ }
+ const seen=keys.map(k=>get(k));
+ if(old===null)check(seen.some(v=>v!==null),'EMPTY');
+ for(let i=0;i<seen.length;i++){
+   if(seen[i]===null)continue;
+   const v=parse(seen[i]),type=keys[i]==='reply'?'reply':'command';
+   check(exact(v,['version','type','binding','sequence','kind','expiresAt',type==='command'?'command':'result'])&&v.version===1&&v.type===type&&exact(v.binding,fields)&&fields.every(k=>v.binding[k]===binding[k])&&nat(v.sequence)&&v.sequence>0&&kinds.includes(v.kind)&&nat(v.expiresAt)&&t>=v.expiresAt&&t-v.expiresAt>=RETENTION,'NOT_RETIRED');
+ }
+ const mark=old??pack({version:1,cycleId:binding.cycleId,retiredAt:t});
+ if(old===null)gm.set(p+'retired',mark);
+ check(get('retired')===mark,'WRITE_UNCERTAIN');
+ for(let i=0;i<keys.length;i++){check(get(keys[i])===seen[i],'CHANGED');if(seen[i]!==null){gm.del(p+keys[i]);check(get(keys[i])===null,'DELETE_UNCERTAIN');}}
+ return true;
+}
+return Object.freeze({create,retire});
 });
