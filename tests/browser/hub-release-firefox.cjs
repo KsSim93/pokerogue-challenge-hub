@@ -44,15 +44,19 @@ async function run(browser,viewport){
    document.addEventListener(api.EVENTS.ready,e=>ready=JSON.parse(e.detail));document.addEventListener(auto.EVENTS.ready,e=>autoReady=JSON.parse(e.detail));document.addEventListener(api.EVENTS.ack,e=>acks.push(JSON.parse(e.detail)));
    const emit=(type,data)=>document.dispatchEvent(new CustomEvent(type,{detail:JSON.stringify(data)}));
    emit(api.EVENTS.hello,{});const env=(s,id)=>({protocol:api.PROTOCOL,version:1,receiverId:ready.receiverId,requestId:id,snapshotId:s.snapshotId,senderSessionId:s.source.sessionId,sequence:s.source.sequence,payload:JSON.stringify(s)});
-   emit(api.EVENTS.request,env(first,uid1));document.getElementById('dexAutoOn').onclick?.({isTrusted:true});emit(auto.EVENTS.hello,{});
+   emit(api.EVENTS.request,env(first,uid1));document.getElementById('dexAutoOn').click();emit(auto.EVENTS.hello,{});
    const enabled=autoReady.enabled,disabled=document.getElementById('dexAutoOn').disabled;
    emit(auto.EVENTS.request,{consentId:consent,raw:JSON.stringify(env(next,uid2))});const retained=document.getElementById('cards').textContent;
-   emit(api.EVENTS.request,env(next,uid2));return {enabled,disabled,retained,acks:acks.map(x=>x.status)};
-  },{first:missing(3,19),next:missing(4,27),uid1:uid(21003),uid2:uid(21004),consent:uid(99)});
-  assert.deepEqual(received.acks,['PREVIEW_APPLIED','NOT_ARMED','PREVIEW_APPLIED']);assert.equal(received.enabled,false);assert.equal(received.disabled,true);assert.match(received.retained,/19/);assert.match(await txt('cards'),/27/);assert.equal(await storage(),saved);
+   window.sendNext=()=>{emit(auto.EVENTS.hello,{});emit(auto.EVENTS.request,{consentId:autoReady.consentId,raw:JSON.stringify(env(next,uid2))});return acks.at(-1).status;};return {enabled,disabled,retained,acks:acks.map(x=>x.status)};
+  },{first:fixture(3,19),next:fixture(4,27),uid1:uid(21003),uid2:uid(21004),consent:uid(99)});
+  assert.deepEqual(received.acks,['PREVIEW_APPLIED','NOT_ARMED']);assert.equal(received.enabled,false);assert.equal(received.disabled,false);assert.match(received.retained,/19/);
+  await click('dexAutoOn');
+  assert.equal(await p.evaluate(()=>window.sendNext()),'PREVIEW_APPLIED');
+  await click('dexAutoOff');assert.equal(await el('dexAutoOff').isDisabled(),true);
+  assert.match(await txt('cards'),/27/);assert.equal(await storage(),saved);
   assert.equal(await p.evaluate(()=>localStorage.getItem('hub-release-fixture-sentinel')),'unchanged');
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected.filter(x=>!x.endsWith('/favicon.ico')),[]);
-  console.log('PASS Firefox release gate + manual bridge + v2 files + explicit archive/history '+viewport.width+'x'+viewport.height);
+  console.log('PASS Firefox consent + automatic bridge + v2 files + explicit archive/history '+viewport.width+'x'+viewport.height);
  }finally{await ctx.close();}
 }
 (async()=>{const b=await firefox.launch({headless:true});try{console.log('Firefox '+b.version());for(const v of [{width:390,height:844},{width:1280,height:800}])await run(b,v);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

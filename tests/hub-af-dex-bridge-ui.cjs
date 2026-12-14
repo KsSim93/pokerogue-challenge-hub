@@ -23,7 +23,7 @@ async function mockSuite(html,TextEncoder,afApi=null){
   dispatchEvent(e){for(const f of this.listeners[e.type]??[])f(e);return true}
   scrollIntoView(){}
  }
- function boot(address=url,secure=true,shared=new Map(),faults={},testAuto=false){
+ function boot(address=url,secure=true,shared=new Map(),faults={}){
  const els={},body=html.slice(0,html.indexOf('<script'));
  for(const m of body.matchAll(/<(\w+)[^>]*\bid="([^"]+)"[^>]*>/g)){
    const x=els[m[2]]=new El(m[1],m[2]);x.hidden=/\bhidden\b/.test(m[0].replace(/id="[^"]+"/,''));x.disabled=/\bdisabled\b/.test(m[0]);x.checked=/\bchecked\b/.test(m[0]);const v=m[0].match(/\bvalue="([^"]*)"/);if(v)x.value=v[1];
@@ -42,7 +42,7 @@ async function mockSuite(html,TextEncoder,afApi=null){
  win.setTimeout=fn=>{fn();return 1};let timerFn=null;win.setInterval=f=>{timerFn=f;return 1};win.clearInterval=()=>{timerFn=null};
  doc.body=new El('body');doc.body.appendChild=el=>doc.body.append(el);
  const make=doc.createElement;doc.createElement=t=>{const e=make(t);if(t==='a'){e.click=()=>downloads.push({href:e.href,filename:e.download,payload:exported});e.remove=()=>{doc.body.childNodes=doc.body.childNodes.filter(x=>x!==e)}}return e};
- for(const s of scripts.filter(s=>!s[1].includes('application/json'))){const source=testAuto?s[2].replace('const AUTOMATIC_RECEIPT_ENABLED=false;','const AUTOMATIC_RECEIPT_ENABLED=true;'):s[2];new Function('window','globalThis','document','TextEncoder','Date',source)(win,win,doc,TextEncoder,TestDate);}
+ for(const s of scripts.filter(s=>!s[1].includes('application/json'))){const source=s[2];new Function('window','globalThis','document','TextEncoder','Date',source)(win,win,doc,TextEncoder,TestDate);}
  const api=win.HubAfDexBridge,events=api.EVENTS,ready=[],acks=[];
  doc.addEventListener(events.ready,e=>ready.push(JSON.parse(e.detail)));doc.addEventListener(events.ack,e=>acks.push(JSON.parse(e.detail)));
  const emit=(name,data)=>doc.dispatchEvent(new win.CustomEvent(name,{detail:typeof data==='string'?data:JSON.stringify(data)}));
@@ -60,8 +60,8 @@ async function mockSuite(html,TextEncoder,afApi=null){
  return {els,doc,win,api,ready,acks,hello,click,arm,env,send,rawSend,shared,faults,downloads,revoked,autoHello,autoSend,emit,advance,hasTimer:()=>timerFn!==null};
  }
  const status=(a,s)=>{eq(a?.status,s);eq(a.cloudCommitted,false)};
- if(scripts.some(s=>s[2].includes('const AUTOMATIC_RECEIPT_ENABLED=false;'))){
- test('release gate blocks auto with manual receipt and URL override attempts',()=>{for(const address of [url,url+'&auto=true']){const b=boot(address);for(const environmentId of ['authorized-local','pokerogue-web']){const p=fixture();p.source.environmentId=environmentId;b.click('dexBridgeOff');b.arm();status(b.send(p),'PREVIEW_APPLIED');eq(b.els.dexAutoOn.disabled,true);b.click('dexAutoOn');eq(b.autoHello().enabled,false);eq(b.els.dexAutoStatus.textContent.includes('통합 배포 제한'),true);const next=fixture(2,88);next.source.environmentId=environmentId;status(b.autoSend(next,uid(77)),'NOT_ARMED');eq(b.els.cards.textContent.includes('39'),true);status(b.send(next),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('88'),true);eq(b.shared.size,0)}}});
+ {
+ test('manual receipt and URL parameters alone never authorize automatic receipt',()=>{for(const address of [url,url+'&auto=true']){const b=boot(address);for(const environmentId of ['authorized-local','pokerogue-web']){const p=fixture();p.source.environmentId=environmentId;b.click('dexBridgeOff');b.arm();status(b.send(p),'PREVIEW_APPLIED');eq(b.els.dexAutoOn.disabled,false);eq(b.autoHello().enabled,false);const next=fixture(2,88);next.source.environmentId=environmentId;status(b.autoSend(next,uid(77)),'NOT_ARMED');eq(b.els.cards.textContent.includes('39'),true);status(b.send(next),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('88'),true);eq(b.shared.size,0)}}});
  }
  test('initial off and hello ready',()=>{const b=boot();eq(b.hello().enabled,false);eq(b.els.dexBridgeOn.disabled,false);eq(b.els.dexBridgeOff.disabled,true);eq(b.els.result.hidden,true);eq(b.els.file.disabled,false)});
  test('wrong URL and no crypto keep manual path',()=>{for(const b of [boot(url.replace('draft2.html','index.html')),boot(url,false)]){eq(b.els.dexBridgeOn.disabled,true);eq(b.hello(),undefined);b.els.paste.value=JSON.stringify(fixture());b.click('parse');eq(b.els.result.hidden,false)}});
@@ -135,7 +135,7 @@ async function mockSuite(html,TextEncoder,afApi=null){
  test('pagehide clears memory history, leaves saved archive',()=>{const b=boot();paste(b,cp());add(b);check(b,'localDexConsent');b.click('localDexSave');const old=b.shared.get('pokerogue.challenge.hub.draft2.local.v1');b.win.dispatchEvent({type:'pagehide'});eq(b.els.historyMeta.textContent.includes('관측 0 /'),true);eq(b.shared.get('pokerogue.challenge.hub.draft2.local.v1'),old)});
  }
  if(scripts.some(s=>s[2].includes('HUB v1.2.2 auto-consent adapter'))){
- const bootAuto=()=>boot(url,true,new Map(),{},true);
+ const bootAuto=()=>boot();
  const local=(seq=1,candy=39)=>{const p=fixture(seq,candy);p.source.environmentId='authorized-local';return p};
  const approved=()=>{const b=bootAuto();b.arm();status(b.send(local()),'PREVIEW_APPLIED');b.click('dexAutoOn');eq(b.autoHello().enabled,true);return b};
  test('automatic approval only after local manual receipt and trusted click',()=>{const b=bootAuto();eq(b.els.dexAutoOn.disabled,true);b.arm();b.send(local());eq(b.els.dexAutoOn.disabled,false);b.click('dexAutoOn',false);eq(b.autoHello().enabled,false);b.click('dexAutoOn');eq(b.autoHello().enabled,true);eq(b.els.dexAutoOff.disabled,false)});
@@ -152,7 +152,7 @@ async function mockSuite(html,TextEncoder,afApi=null){
  }
 
  if(scripts.some(s=>s[2].includes('HUB v1.2.2 auto-consent adapter'))&&scripts.some(s=>s[2].includes('Explicit bounded observation history'))){
- const bootAuto=()=>boot(url,true,new Map(),{},true);
+ const bootAuto=()=>boot();
  const check=(b,id)=>{b.els[id].checked=true;b.els[id].onchange?.()};
  const local=(n,c)=>{const p=fixture(n,c);p.source.environmentId='authorized-local';p.capturedAt=new Date(fixed-600000+n*1000).toISOString();return p};
  const approved=()=>{const b=bootAuto();b.arm();status(b.send(local(1,39)),'PREVIEW_APPLIED');b.click('dexAutoOn');eq(b.autoHello().enabled,true);return b};
