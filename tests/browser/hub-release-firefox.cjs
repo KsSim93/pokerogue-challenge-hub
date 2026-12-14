@@ -37,8 +37,12 @@ async function run(browser,viewport){
   await p.evaluate(()=>localStorage.setItem('hub-release-fixture-sentinel','unchanged'));
   assert.equal(await el('result').isHidden(),true);assert.equal(await el('dexAutoOn').isDisabled(),true);
   assert.equal(await p.locator('.hub-mobile-nav a[href="#queueProposalPanel"]').isVisible(),false);
+  const awaitNav=p.locator('.hub-mobile-nav .hub-await-link');
+  assert.equal(await awaitNav.isVisible(),true);
+  await awaitNav.click();await p.waitForFunction(()=>location.hash==='#bridgePanel');
   const first=missing(1,10);await importFile(first);assert.equal(await storage(),null);
   assert.equal(await p.locator('.hub-mobile-nav a[href="#queueProposalPanel"]').isVisible(),true);
+  assert.equal(await awaitNav.isVisible(),false);
   await p.locator('.hub-mobile-nav a[href="#queueProposalPanel"]').click();
   await p.waitForFunction(()=>location.hash==='#queueProposalPanel');
   assert.equal(await p.locator('.queue-status-box #queueDirectStatus').count(),1);
