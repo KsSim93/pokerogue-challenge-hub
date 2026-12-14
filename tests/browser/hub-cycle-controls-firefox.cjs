@@ -13,6 +13,6 @@ const start=html.indexOf('<section id="cyclePanel"'),end=html.indexOf('</section
  await p.locator('#cycleStart').click();assert.equal(await p.evaluate(()=>starts),1);assert.equal(await p.locator('#cycleCurrent').textContent(),'#142');assert.equal(await p.locator('#cycleNext').textContent(),'#7');assert.match(await p.locator('#cycleProgress').textContent(),/일반 1: 완료/);assert.match(await p.locator('#cycleHistory').textContent(),/재승인 필요/);
  await p.locator('#cycleStop').click();assert.equal(await p.evaluate(()=>stops),1);assert.equal(await p.locator('#cycleStart').isDisabled(),true);
  await p.locator('#cycleConsent').check();await p.evaluate(()=>{contextKey='other';ui.refresh();});assert.equal(await p.locator('#cycleStart').isDisabled(),true);
- await p.locator('#cycleConsent').check();await p.locator('#cycleStart').click();await p.evaluate(()=>{verified=false});await p.waitForFunction(()=>document.getElementById('cycleStop').disabled);assert.equal(await p.evaluate(()=>stops),2);
+ await p.locator('#cycleConsent').check();await p.locator('#cycleStart').click();await p.evaluate(()=>{contextKey='new-account'});await p.waitForFunction(()=>document.getElementById('cycleStop').disabled);assert.equal(await p.evaluate(()=>stops),2);
  console.log('PASS cycle candidate markup and trusted approval/start/stop, context invalidation, read-only history');
  }finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

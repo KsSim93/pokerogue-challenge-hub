@@ -52,7 +52,7 @@ function mount({panel,win,readReadiness=()=>null,createDriver=null,readHistory=(
  const $=id=>panel.querySelector('#'+id);
  const consent=$('cycleConsent'),start=$('cycleStart'),stop=$('cycleStop'),jobs=$('cycleJobs'),minutes=$('cycleMinutes'),note=$('cycleStatus'),current=$('cycleCurrent'),next=$('cycleNext'),progress=$('cycleProgress'),history=$('cycleHistory');
  if([consent,start,stop,jobs,minutes,note,current,next,progress,history].some(x=>!x))throw Error('UI_CONFIG');
- let active=null,approval=null,timer=null,closed=false,last=null;
+ let active=null,activeContext=null,approval=null,timer=null,closed=false,last=null;
  const label={connecting:'연결 대기',monitoring:'파밍 관측',capture:'도감 수집',send:'예약 저장',start:'실행 확인',waitingSnapshot:'도감 응답 대기',waitingSave:'저장 응답 대기',waitingStart:'실행 응답 대기',finished:'완료',halted:'중지',stopped:'중지'};
  const reasons={JOB_LIMIT:'설정 횟수 완료',USER_STOP:'사용자 중지',CANCELLED:'상대 연결 종료',CANCEL_UNCERTAIN:'상대 중지 확인 불가 · AF 직접 확인',EXPIRED:'시간 제한',GRANT:'승인 또는 계정 검증 만료',MANUAL_CONTROL:'수동 조작 우선',NO_VERIFIED_CANDIDATE:'다음 대상 없음',TIMEOUT:'응답 만료'};
  function config(){const maxJobs=Number(jobs.value),m=Number(minutes.value);return Number.isInteger(maxJobs)&&maxJobs>=1&&maxJobs<=10&&Number.isInteger(m)&&m>=1&&m<=60?{maxJobs,minutes:m}:null;}
@@ -69,12 +69,12 @@ function mount({panel,win,readReadiness=()=>null,createDriver=null,readHistory=(
   history.textContent=view?.historical===true?'이전 순환 #'+view.current+' · 완료 '+view.completed.length+'마리 · 재승인 필요 (자동 재실행 없음)':'이전 순환 기록 없음';
  }
  function end(code='USER_STOP'){
-  if(active){try{active.stop(code);}catch{}last=active.status();active=null;}
+  if(active){try{active.stop(code);}catch{}last=active.status();active=null;activeContext=null;}
   if(timer!==null)win.clearInterval(timer);timer=null;approval=null;consent.checked=false;report();
  }
  function tick(){
   if(!active)return;
-  if(!ready())return end('GRANT');
+  if(ready()?.contextKey!==activeContext)return end('GRANT');
   try{active.tick();last=active.status();if(last.phase==='stopped')return end();report();}
   catch{return end('DRIVER_ERROR');}
  }
@@ -85,7 +85,7 @@ function mount({panel,win,readReadiness=()=>null,createDriver=null,readHistory=(
   if(!e.isTrusted||start.disabled||active||closed)return;
   const r=ready(),cfg=config();if(!r||!cfg||!consent.checked||approval!==JSON.stringify([r.contextKey,cfg]))return invalidate();
   approval=null;consent.checked=false;
-  try{active=createDriver({maxJobs:cfg.maxJobs,deadline:now()+cfg.minutes*60000,contextKey:r.contextKey});last=null;if(!active)throw Error('DRIVER');timer=win.setInterval(tick,500);tick();}
+  try{active=createDriver({maxJobs:cfg.maxJobs,deadline:now()+cfg.minutes*60000,contextKey:r.contextKey});last=null;if(!active)throw Error('DRIVER');activeContext=r.contextKey;timer=win.setInterval(tick,500);tick();}
   catch{active=null;last={phase:'stopped',reason:'DRIVER_ERROR'};end();}
  };
  stop.onclick=e=>{if(e.isTrusted)end();};
@@ -93,5 +93,21 @@ function mount({panel,win,readReadiness=()=>null,createDriver=null,readHistory=(
  report();
  return Object.freeze({refresh:report,dispose:()=>{closed=true;end();win.removeEventListener('pagehide',onHide);}});
 }
-return Object.freeze({create,mount});
+// A historical view scoped to the independently verified account AND device.
+// No checkpoint grants execution rights; read() returns a display view only.
+function checkpointStore({storage,deviceId,accountBinding,now=Date.now}={}){
+ const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
+ if(!uuid(deviceId)||!uuid(accountBinding)||typeof storage?.getItem!=='function'||typeof storage?.setItem!=='function')throw Error('HISTORY_CONFIG');
+ const key='pokerogue.hub.cycle.history.v1:'+accountBinding+':'+deviceId;
+ const inspect=raw=>cycle.inspectCheckpoint(raw,{deviceId,now:now()});
+ function write(raw){
+   inspect(raw);const old=storage.getItem(key);
+   if(old!==null){const prev=inspect(old),next=inspect(raw);if(next.observedAt<prev.observedAt)throw Error('HISTORY_REPLAY');}
+   storage.setItem(key,raw);if(storage.getItem(key)!==raw)throw Error('HISTORY_WRITE_UNCERTAIN');
+ }
+ function read(){try{const raw=storage.getItem(key);return raw===null?null:inspect(raw);}catch{return null;}}
+ function reconcile(readStored){const raw=storage.getItem(key);if(raw===null)return null;return cycle.reconcileCheckpoint(raw,{deviceId,now:now(),readStored});}
+ return Object.freeze({write,read,reconcile});
+}
+return Object.freeze({create,mount,checkpointStore});
 });
