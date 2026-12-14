@@ -37,8 +37,12 @@ async function run(browser,viewport){
   await p.evaluate(()=>localStorage.setItem('hub-release-fixture-sentinel','unchanged'));
   assert.equal(await el('result').isHidden(),true);assert.equal(await el('dexAutoOn').isDisabled(),true);
   assert.equal(await p.locator('.hub-mobile-nav a[href="#queueProposalPanel"]').isVisible(),false);
+  const awaitNav=p.locator('.hub-mobile-nav .hub-await-link');
+  assert.equal(await awaitNav.isVisible(),true);
+  await awaitNav.click();await p.waitForFunction(()=>location.hash==='#bridgePanel');
   const first=missing(1,10);await importFile(first);assert.equal(await storage(),null);
   assert.equal(await p.locator('.hub-mobile-nav a[href="#queueProposalPanel"]').isVisible(),true);
+  assert.equal(await awaitNav.isVisible(),false);
   await p.locator('.hub-mobile-nav a[href="#queueProposalPanel"]').click();
   await p.waitForFunction(()=>location.hash==='#queueProposalPanel');
   assert.equal(await p.locator('.queue-status-box #queueDirectStatus').count(),1);
@@ -58,6 +62,13 @@ async function run(browser,viewport){
   // v3 selection requires independently observed missing slots and new consent.
   const ability=missing(5,10);ability.starters[0].abilities=[{slot:0,applicable:true,unlocked:false},{slot:1,applicable:true,unlocked:false},{slot:2,applicable:true,unlocked:false}];
   await importFile(ability);await el('queueProposalVersion').selectOption('3');
+  if(viewport.width<=600){
+    const layout=await p.evaluate(()=>{
+      const box=document.getElementById('queueAbilityFields').getBoundingClientRect(),load=document.getElementById('queueProposalLoad').getBoundingClientRect(),filter=document.querySelector('#queueProposalPanel>.filters').getBoundingClientRect();
+      return {below:load.top>=box.bottom-1,full:Math.abs(load.width-filter.width)<3,height:load.height,overflow:document.querySelector('#queueProposalPanel>.filters').scrollWidth>filter.width+1};
+    });
+    assert.equal(layout.below,true);assert.equal(layout.full,true);assert.ok(layout.height>=44&&layout.height<100);assert.equal(layout.overflow,false);
+  }
   assert.equal(await el('queueProposalLoad').isDisabled(),true);
   await check('queueAbility0');await check('queueAbility1');await check('queueAbilityHidden');
   await click('queueProposalLoad');await el('queueProposalSpecies').selectOption('1');
@@ -94,4 +105,4 @@ async function run(browser,viewport){
   console.log('PASS Firefox consent + automatic bridge + v2 files + explicit archive/history '+viewport.width+'x'+viewport.height);
  }finally{await ctx.close();}
 }
-(async()=>{const b=await firefox.launch({headless:true});try{console.log('Firefox '+b.version());for(const v of [{width:320,height:640},{width:390,height:844},{width:1280,height:800}])await run(b,v);await require('./hub-af-feedback-firefox.cjs')(b);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const b=await firefox.launch({headless:true});try{console.log('Firefox '+b.version());for(const v of [{width:320,height:640},{width:390,height:844},{width:569,height:940},{width:1280,height:800}])await run(b,v);await require('./hub-af-feedback-firefox.cjs')(b);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

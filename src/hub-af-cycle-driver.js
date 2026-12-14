@@ -1,0 +1,113 @@
+/* Trusted HUB command driver. Uses existing mailbox, observation and state machine.
+ * No authority from page events; caller independently verifies grant and UI consent. */
+(function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./af-hub-cycle-mailbox.js'):root.AfHubCycleMailbox,typeof module==='object'&&module.exports?require('./af-hub-cycle-observation.js'):root.AfHubCycleObservation,typeof module==='object'&&module.exports?require('./hub-af-cycle.js'):root.HubAfCycle);if(typeof module==='object'&&module.exports)module.exports=api;else root.HubAfCycleDriver=api;})(globalThis,function(mail,observation,cycle){
+'use strict';
+function create({binding,gm,readGrant,receipt,goalKeys,maxJobs,deadline,validate,catalog,idFactory,now=Date.now,saveCheckpoint=()=>{},onStatus=()=>{}}){
+ const cfg={binding,gm,readGrant,now,role:'hub'},endpoint=mail.create(cfg),observer=observation.create(cfg);
+ let core=null,live=null,pending=null,buffer=null,lastProgress=null,lastCheckpoint=null,lastPacket=null,closed=false,reason=null,busy=false,phase='connecting',clock=-1,next=null;
+ const status=()=>Object.freeze({phase:closed?'stopped':phase,reason,cycle:core?.status()??null,next,progress:lastPacket});
+ const report=()=>{try{onStatus(status());}catch{}};
+ const stop=code=>{if(closed)return null;closed=true;reason=code;try{const uncertain=['waitingSave','waitingStart'].includes(core?.status().phase);if(uncertain)persist();core?.stop();if(!uncertain)persist();}catch{}if(!endpoint.stop())reason='CANCEL_UNCERTAIN';observer.stop();report();return null;};
+ function persist(){if(!core)return;const raw=core.checkpoint();if(raw!==lastCheckpoint){saveCheckpoint(raw);lastCheckpoint=raw;}}
+ function tick(){
+  if(closed||busy)return null;busy=true;
+  try{
+   const t=now(),g=readGrant();if(!Number.isSafeInteger(t)||t<clock||t>=deadline)return stop('EXPIRED');clock=t;
+   if(!g||!mail.trust(g,gm,binding,t)||g.hubConsent!==true||g.afConsent!==true||g.singleOwner!==true||!Object.keys(binding).every(k=>g[k]===binding[k])||!Number.isSafeInteger(g.until)||g.until<=t||g.until>t+25000)return stop('GRANT');
+   if(!endpoint.checkLive())return stop(endpoint.status().reason??'TRANSPORT');
+   const o=observer.read();live=o?.live??null;
+   if(pending){
+     if(t>=pending.expiresAt)return stop('TIMEOUT');
+     if(buffer===null){buffer=endpoint.poll();if(endpoint.status().closed)return stop(endpoint.status().reason);}
+     if(buffer===null||!o||o.commandSequence!==pending.sequence)return null;
+     const kind=pending.kind,result=buffer;pending=null;buffer=null;
+     if(kind==='capture'){const row=core.offerSnapshot(result);next=row?.speciesId??null;}
+     if(kind==='send'){core.acknowledgeSaved(result);next=null;lastProgress=null;lastPacket=null;}
+     if(kind==='start')core.acknowledgeStart(result);
+     persist();
+   }
+   if(!o)return null; // unsafe game phase: no commands without fresh observation
+   if(!core){if(o.commandSequence!==0)return stop('OLD_OBSERVATION');core=cycle.create({binding,receipt,goalKeys,maxJobs,deadline,readLive:()=>live,validate,catalog,idFactory,now});phase='monitoring';persist();}
+   if(['halted','finished'].includes(core.status().phase)){persist();return stop(core.status().reason);}
+   if(core.status().phase==='monitoring'&&o.progress!==null&&o.progress!==lastProgress){
+     const packet=JSON.parse(o.progress);
+     // A delayed packet from the previous job must not advance the new one.
+     if(packet.speciesId!==core.status().current)return stop('PROGRESS_BINDING');
+     lastProgress=o.progress;const accepted=core.receiveProgress(o.progress);if(accepted)lastPacket=Object.freeze({speciesId:accepted.speciesId,state:accepted.state,goals:accepted.goals?Object.freeze({...accepted.goals}):null});persist();
+   }
+   if(['halted','finished'].includes(core.status().phase)){persist();return stop(core.status().reason);}
+   const c=core.takeCommand();
+   if(c){pending=c;phase=c.kind;persist();if(!endpoint.send(c))return stop(endpoint.status().reason??'SEND_FAILED');}
+   else{core.tick();phase=core.status().phase;persist();}
+   if(['halted','finished'].includes(core.status().phase))return stop(core.status().reason);
+   report();return status();
+  }catch(e){return stop(e?.code??'DRIVER_ERROR');}finally{busy=false;}
+ }
+ return Object.freeze({tick,status,stop:(code='USER_STOP')=>stop(code)});
+}
+// UI is deliberately not an authority source. A trusted userscript supplies
+// readReadiness/createDriver; the page-only mount supplies neither.
+function mount({panel,win,readReadiness=()=>null,createDriver=null,readHistory=()=>null,now=Date.now}={}){
+ if(!panel||!win)throw Error('UI_CONFIG');
+ const $=id=>panel.querySelector('#'+id);
+ const consent=$('cycleConsent'),start=$('cycleStart'),stop=$('cycleStop'),jobs=$('cycleJobs'),minutes=$('cycleMinutes'),note=$('cycleStatus'),current=$('cycleCurrent'),next=$('cycleNext'),progress=$('cycleProgress'),history=$('cycleHistory');
+ if([consent,start,stop,jobs,minutes,note,current,next,progress,history].some(x=>!x))throw Error('UI_CONFIG');
+ let active=null,activeContext=null,approval=null,timer=null,closed=false,last=null;
+ const label={connecting:'연결 대기',monitoring:'파밍 관측',capture:'도감 수집',send:'예약 저장',start:'실행 확인',waitingSnapshot:'도감 응답 대기',waitingSave:'저장 응답 대기',waitingStart:'실행 응답 대기',finished:'완료',halted:'중지',stopped:'중지'};
+ const reasons={JOB_LIMIT:'설정 횟수 완료',USER_STOP:'사용자 중지',CANCELLED:'상대 연결 종료',CANCEL_UNCERTAIN:'상대 중지 확인 불가 · AF 직접 확인',EXPIRED:'시간 제한',GRANT:'승인 또는 계정 검증 만료',MANUAL_CONTROL:'수동 조작 우선',NO_VERIFIED_CANDIDATE:'다음 대상 없음',TIMEOUT:'응답 만료'};
+ function config(){const maxJobs=Number(jobs.value),m=Number(minutes.value);return Number.isInteger(maxJobs)&&maxJobs>=1&&maxJobs<=10&&Number.isInteger(m)&&m>=1&&m<=60?{maxJobs,minutes:m}:null;}
+ function ready(){try{const r=readReadiness();return r?.verified===true&&typeof r.contextKey==='string'&&r.contextKey.length>0&&r.contextKey.length<=256&&typeof createDriver==='function'?r:null;}catch{return null;}}
+ function report(){
+  const r=ready(),cfg=config(),v=active?.status()??last;
+  if(!active&&(!r||!cfg||approval!==JSON.stringify([r.contextKey,cfg]))) {approval=null;consent.checked=false;}
+  consent.disabled=closed||!!active||!r||!cfg;jobs.disabled=minutes.disabled=closed||!!active;
+  start.disabled=closed||!!active||!r||!cfg||!approval||!consent.checked;stop.disabled=!active;
+  note.textContent=v?(label[v.phase]??'관측 상태')+(v.reason?' · '+(reasons[v.reason]??v.reason):''):r?'계정·연결 확인 · 승인 후 시작':'계정 및 AF 실행 연결 검증 전 · 자동 순환 잠금';
+  current.textContent=v?.cycle?.current?'#'+v.cycle.current:'—';next.textContent=v?.next?'#'+v.next:'—';
+  const goals=v?.progress?.goals;progress.textContent=goals?Object.entries(goals).map(([k,done])=>({ability0:'일반 1',ability1:'일반 2',hidden:'숨특'}[k]??k)+': '+(done?'완료':'미해금')).join(' / '):'—';
+  let view=null;try{view=readHistory();}catch{}
+  history.textContent=view?.historical===true?'이전 순환 #'+view.current+' · 완료 '+view.completed.length+'마리 · 재승인 필요 (자동 재실행 없음)':'이전 순환 기록 없음';
+ }
+ function end(code='USER_STOP'){
+  if(active){try{active.stop(code);}catch{}last=active.status();active=null;activeContext=null;}
+  if(timer!==null)win.clearInterval(timer);timer=null;approval=null;consent.checked=false;report();
+ }
+ function tick(){
+  if(!active)return;
+  if(ready()?.contextKey!==activeContext)return end('GRANT');
+  try{active.tick();last=active.status();if(last.phase==='stopped')return end();report();}
+  catch{return end('DRIVER_ERROR');}
+ }
+ function invalidate(){approval=null;consent.checked=false;report();}
+ consent.onchange=e=>{const r=ready(),cfg=config();approval=e.isTrusted&&consent.checked&&r&&cfg?JSON.stringify([r.contextKey,cfg]):null;report();};
+ jobs.onchange=minutes.onchange=invalidate;
+ start.onclick=e=>{
+  if(!e.isTrusted||start.disabled||active||closed)return;
+  const r=ready(),cfg=config();if(!r||!cfg||!consent.checked||approval!==JSON.stringify([r.contextKey,cfg]))return invalidate();
+  approval=null;consent.checked=false;
+  try{active=createDriver({maxJobs:cfg.maxJobs,deadline:now()+cfg.minutes*60000,contextKey:r.contextKey});last=null;if(!active)throw Error('DRIVER');activeContext=r.contextKey;timer=win.setInterval(tick,500);tick();}
+  catch{active=null;last={phase:'stopped',reason:'DRIVER_ERROR'};end();}
+ };
+ stop.onclick=e=>{if(e.isTrusted)end();};
+ const onHide=()=>end();win.addEventListener('pagehide',onHide);
+ report();
+ return Object.freeze({refresh:report,dispose:()=>{closed=true;end();win.removeEventListener('pagehide',onHide);}});
+}
+// A historical view scoped to the independently verified account AND device.
+// No checkpoint grants execution rights; read() returns a display view only.
+function checkpointStore({storage,deviceId,accountBinding,now=Date.now}={}){
+ const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
+ if(!uuid(deviceId)||!uuid(accountBinding)||typeof storage?.getItem!=='function'||typeof storage?.setItem!=='function')throw Error('HISTORY_CONFIG');
+ const key='pokerogue.hub.cycle.history.v1:'+accountBinding+':'+deviceId;
+ const inspect=raw=>cycle.inspectCheckpoint(raw,{deviceId,now:now()});
+ function write(raw){
+   inspect(raw);const old=storage.getItem(key);
+   if(old!==null){const prev=inspect(old),next=inspect(raw);if(next.observedAt<prev.observedAt)throw Error('HISTORY_REPLAY');}
+   storage.setItem(key,raw);if(storage.getItem(key)!==raw)throw Error('HISTORY_WRITE_UNCERTAIN');
+ }
+ function read(){try{const raw=storage.getItem(key);return raw===null?null:inspect(raw);}catch{return null;}}
+ function reconcile(readStored){const raw=storage.getItem(key);if(raw===null)return null;return cycle.reconcileCheckpoint(raw,{deviceId,now:now(),readStored});}
+ return Object.freeze({write,read,reconcile});
+}
+return Object.freeze({create,mount,checkpointStore});
+});

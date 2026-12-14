@@ -65,7 +65,7 @@
       const t = now();
       check(natural(t) && t >= since, 'CLOCK');
       const lease = live();
-      check(lease?.consent === true && lease.sameAccount === true &&
+      check(lease?.consent === true && (lease.sameAccount === true && lease.trustMode===undefined && lease.pairId===undefined || version===2 && lease.sameAccount===false && lease.trustMode==='user-confirmed-browser' && lease.environmentId==='authorized-local' && lease.localConsent===true && uuid(lease.pairId)) &&
         fields.every(k => lease[k] === ids[k]) && natural(lease.until) &&
         lease.until > t && lease.until <= t + 25000, 'DISCONNECTED');
       if (local) check(lease.localConsent === true, 'LOCAL_CONSENT');
@@ -190,7 +190,53 @@
       return row ? Object.freeze({snapshotId:dex.snapshotId,speciesId:row.speciesId,
         goal,name:row.name,missing:row.missing,expiresAt:captured+300000}) : null;
     }
-    return Object.freeze({encode,receive,summary,checkpoint,restore,history,recommendNext});
+    // Read-only v3 successor candidate. The trusted adapter must supply the
+    // current validated AF dex and complete live queue/completion lists.
+    // This neither issues a proposal nor grants approval or writes storage.
+    function recommendNextAbility({raw,validate:validateDex,catalog,queued,completed}={}){
+      const t=authorized();
+      if(version!==2||restored||last?.state!=='completed'||t-last.at>=300000)return null;
+      check(typeof raw==='string'&&raw.length<=2097152&&new TextEncoder().encode(raw).length<=2097152,'SIZE');
+      check(typeof validateDex==='function'&&object(catalog),'CATALOG');
+      const validIds=(list,max)=>Array.isArray(list)&&list.length<=max&&list.every(id=>natural(id)&&id>0)&&new Set(list).size===list.length;
+      check(validIds(queued,50)&&validIds(completed,2000),'QUEUE');
+      const {snapshot:dex,report}=validateDex(raw);
+      check(dex?.schema==='pokerogue.af.dex'&&dex.schemaVersion===1&&dex.contractRevision==='draft.2'&&
+        uuid(dex.snapshotId)&&dex.source?.sessionId===ids.sessionId&&dex.source.deviceId===ids.deviceId&&
+        dex.source.environmentId==='authorized-local'&&natural(dex.source.sequence)&&dex.source.sequence>0,'BINDING');
+      const captured=Date.parse(dex.capturedAt);
+      check(Number.isFinite(captured)&&captured>last.at&&captured<=t&&t-captured<300000,'STALE');
+      check((report?.gameRevision===null||report?.gameRevision==='915fae1ee3b3994f29e72bfd42ce7779100252f8')&&
+        Array.isArray(report.starters)&&report.starters.length<=2000,'CATALOG');
+      const slots=keys.map(k=>({ability0:0,ability1:1,hidden:2})[k]);
+      const eligible=s=>{
+        if(!s||!natural(s.speciesId)||s.speciesId===0||s.starterRootId!==s.speciesId||s.owned!==true||s.mapped!==true)return false;
+        const c=Object.hasOwn(catalog,String(s.speciesId))?catalog[s.speciesId]:null;
+        if(c?.starter!==true||typeof c.key!=='string'||!/^[A-Z][A-Z0-9_]{0,99}$/.test(c.key)||s.catalogKey!==c.key||(s.speciesKey!==null&&s.speciesKey!==c.key))return false;
+        const {base,actualClassic,reductionStage}=s.cost??{};
+        if(!Number.isInteger(base)||base<1||base>10||![0,1,2].includes(reductionStage))return false;
+        let expected=base;for(let i=0;i<reductionStage;i++)expected=expected>1?expected-1:expected/2;
+        return actualClassic===expected;
+      };
+      const matches=(s,unlocked)=>Array.isArray(s.abilities)&&slots.every(slot=>{
+        const rows=s.abilities.filter(a=>a?.slot===slot);
+        return rows.length===1&&rows[0].applicable===true&&rows[0].unlocked===unlocked;
+      });
+      const rows=report.starters,idsSeen=new Set();
+      check(rows.every(s=>natural(s?.speciesId)&&s.speciesId>0&&!idsSeen.has(s.speciesId)&&!!idsSeen.add(s.speciesId)),'CATALOG');
+      const previous=rows.find(s=>s.speciesId===ids.speciesId);
+      // A completion packet alone is insufficient: the newer dex must agree.
+      if(!eligible(previous)||!matches(previous,true))return null;
+      const excluded=new Set([...queued,...completed,ids.speciesId]);
+      const row=rows.filter(s=>!excluded.has(s.speciesId)&&eligible(s)&&matches(s,false))
+        .sort((a,b)=>a.cost.actualClassic-b.cost.actualClassic||a.speciesId-b.speciesId)[0];
+      const end=authorized();
+      if(end<captured||end-last.at>=300000||end-captured>=300000)return null;
+      return row?Object.freeze({snapshotId:dex.snapshotId,speciesId:row.speciesId,speciesKey:row.catalogKey,
+        goal:'ability',normalMask:(slots.includes(0)?1:0)|(slots.includes(1)?2:0),hidden:slots.includes(2),
+        actualClassic:row.cost.actualClassic,expiresAt:captured+300000}):null;
+    }
+    return Object.freeze({encode,receive,summary,checkpoint,restore,history,recommendNext,recommendNextAbility});
   }
   return Object.freeze({channel,fromSaved});
 });
