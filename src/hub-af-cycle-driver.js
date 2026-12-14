@@ -7,13 +7,14 @@ function create({binding,gm,readGrant,receipt,goalKeys,maxJobs,deadline,validate
  let core=null,live=null,pending=null,buffer=null,lastProgress=null,lastCheckpoint=null,closed=false,reason=null,busy=false,phase='connecting',clock=-1,next=null;
  const status=()=>Object.freeze({phase:closed?'stopped':phase,reason,cycle:core?.status()??null,next});
  const report=()=>{try{onStatus(status());}catch{}};
- const stop=code=>{if(closed)return null;closed=true;reason=code;try{core?.stop();}catch{}endpoint.stop();observer.stop();report();return null;};
+ const stop=code=>{if(closed)return null;closed=true;reason=code;try{core?.stop();persist();}catch{}if(!endpoint.stop())reason='CANCEL_UNCERTAIN';observer.stop();report();return null;};
  function persist(){if(!core)return;const raw=core.checkpoint();if(raw!==lastCheckpoint){saveCheckpoint(raw);lastCheckpoint=raw;}}
  function tick(){
   if(closed||busy)return null;busy=true;
   try{
    const t=now(),g=readGrant();if(!Number.isSafeInteger(t)||t<clock||t>=deadline)return stop('EXPIRED');clock=t;
    if(!g||g.sameAccount!==true||g.hubConsent!==true||g.afConsent!==true||g.singleOwner!==true||!Object.keys(binding).every(k=>g[k]===binding[k])||!Number.isSafeInteger(g.until)||g.until<=t||g.until>t+25000)return stop('GRANT');
+   if(!endpoint.checkLive())return stop(endpoint.status().reason??'TRANSPORT');
    const o=observer.read();live=o?.live??null;
    if(pending){
      if(t>=pending.expiresAt)return stop('TIMEOUT');

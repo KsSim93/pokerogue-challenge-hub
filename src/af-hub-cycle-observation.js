@@ -11,7 +11,7 @@ function create({binding,gm,readGrant,now=Date.now,role}={}){
  binding=Object.freeze({...binding});const key='af.hub.cycle.mailbox.v1.'+binding.cycleId+'.observation',retired=key.replace(/observation$/,'retired');
  let sequence=0,commandSequence=0,lastRaw=null,lastAt=-1,clock=-1,closed=false;
  function auth(){
-  const t=now(),g=readGrant();check(!closed&&nat(t)&&t>=clock&&gm.get(retired,null)==null,'CLOSED');clock=t;
+  const t=now(),g=readGrant();check(!closed&&nat(t)&&t>=clock&&gm.get(retired,null)==null,'CLOSED');check(gm.get(key.replace(/observation$/,'cancelled'),null)==null,'CANCELLED');clock=t;
   check(g?.sameAccount===true&&g.afConsent===true&&g.hubConsent===true&&g.singleOwner===true&&ids.every(k=>g[k]===binding[k])&&nat(g.until)&&g.until>t&&g.until<=t+25000,'GRANT');
   return {t,g};
  }

@@ -21,6 +21,7 @@ function create({role,binding,gm,readGrant,execute,now=Date.now}={}){
  function auth(){
    const t=now(),g=readGrant();check(nat(t)&&t>=clock,'CLOCK');clock=t;
    check(read('retired')===null,'RETIRED');
+   check(read('cancelled')===null,'CANCELLED');
    check(g?.sameAccount===true&&g.afConsent===true&&g.hubConsent===true&&g.singleOwner===true&&fields.every(k=>g[k]===binding[k])&&nat(g.until)&&g.until>t&&g.until<=t+25000,'GRANT');
    return t;
  }
@@ -65,7 +66,17 @@ function create({role,binding,gm,readGrant,execute,now=Date.now}={}){
    check(result!==null&&result!==undefined&&auth()<x.expiresAt&&read('command')===raw&&read('claim')===raw,'EXECUTION_UNCERTAIN');
    write('reply',pack(envelope('reply',x,result)));return true;
  });}
- return Object.freeze({send,poll,stop:()=>stop('USER_STOP'),status:()=>Object.freeze({closed,reason,sequence:seq,pending:pending?.sequence??null})});
+ // Explicit shutdown also fences the other endpoint, even if the grant
+ // was just revoked. This is denial-only: no execution authority is added.
+ function cancel(){
+   let acknowledged=false;
+   try{if(read('retired')!==null)acknowledged=true;
+     else{if(read('cancelled')===null)write('cancelled','1');acknowledged=read('cancelled')!==null;}
+   }catch{}
+   if(!closed)stop(acknowledged?'USER_STOP':'CANCEL_UNCERTAIN');
+   return acknowledged;
+ }
+ return Object.freeze({send,poll,checkLive:()=>run(()=>true)===true,stop:cancel,status:()=>Object.freeze({closed,reason,sequence:seq,pending:pending?.sequence??null})});
 }
 // Explicit maintenance only; caller is a trusted realm with independently
 // established maintenance authority. Never delete a fresh or malformed box.
@@ -74,7 +85,7 @@ function create({role,binding,gm,readGrant,execute,now=Date.now}={}){
 function retire({binding,gm,confirmed=false,now=Date.now}={}){
  check(confirmed===true&&exact(binding,fields)&&fields.every(k=>uuid(binding[k]))&&['get','set','del'].every(k=>typeof gm?.[k]==='function'),'MAINTENANCE');
  const t=now();check(nat(t),'CLOCK');
- const p='af.hub.cycle.mailbox.v1.'+binding.cycleId+'.',keys=['command','claim','reply'],get=k=>gm.get(p+k,null);
+ const p='af.hub.cycle.mailbox.v1.'+binding.cycleId+'.',keys=['command','claim','reply','observation'],get=k=>gm.get(p+k,null);
  const old=get('retired');
  if(old!==null){
    const v=parse(old);check(exact(v,['version','cycleId','retiredAt'])&&v.version===1&&v.cycleId===binding.cycleId&&nat(v.retiredAt)&&v.retiredAt<=t,'RETIRED');
@@ -83,7 +94,11 @@ function retire({binding,gm,confirmed=false,now=Date.now}={}){
  if(old===null)check(seen.some(v=>v!==null),'EMPTY');
  for(let i=0;i<seen.length;i++){
    if(seen[i]===null)continue;
-   const v=parse(seen[i]),type=keys[i]==='reply'?'reply':'command';
+   const v=parse(seen[i]);
+   if(keys[i]==='observation'){
+     check(exact(v,['version','binding','sequence','commandSequence','at','live','progress'])&&v.version===1&&exact(v.binding,fields)&&fields.every(k=>v.binding[k]===binding[k])&&nat(v.at)&&t>=v.at&&t-v.at>=RETENTION,'NOT_RETIRED');continue;
+   }
+   const type=keys[i]==='reply'?'reply':'command';
    check(exact(v,['version','type','binding','sequence','kind','expiresAt',type==='command'?'command':'result'])&&v.version===1&&v.type===type&&exact(v.binding,fields)&&fields.every(k=>v.binding[k]===binding[k])&&nat(v.sequence)&&v.sequence>0&&kinds.includes(v.kind)&&nat(v.expiresAt)&&t>=v.expiresAt&&t-v.expiresAt>=RETENTION,'NOT_RETIRED');
  }
  const mark=old??pack({version:1,cycleId:binding.cycleId,retiredAt:t});

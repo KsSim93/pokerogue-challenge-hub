@@ -65,3 +65,23 @@ test('retirement rejects corrupt binding and interrupted delete can be explicitl
  assert.throws(retire,/DELETE_UNCERTAIN/);assert.ok([...f.data.keys()].some(k=>k.endsWith('.retired')));
  f.gm.del=k=>f.data.delete(k);assert.equal(retire(),true);assert.equal(f.data.size,1);
 });
+
+test('trusted explicit stop fences pending command even before AF polls',()=>{
+ const f=fixture();assert.equal(f.hub.send(f.cmd(1,'send')),true);
+ assert.equal(f.hub.stop(),true);assert.equal(f.af.checkLive(),false);
+ assert.equal(f.af.status().reason,'CANCELLED');assert.equal(f.af.poll(),null);assert.equal(f.calls(),0);
+ assert.throws(()=>mail.create({...f.options,role:'hub'}),/CANCELLED/);
+});
+test('AF cancellation is visible to HUB even without pending command',()=>{
+ const f=fixture();assert.equal(f.af.stop(),true);assert.equal(f.hub.checkLive(),false);assert.equal(f.hub.status().reason,'CANCELLED');
+});
+test('cancel marker write failure is reported without claiming remote shutdown',()=>{
+ const f=fixture(),set=f.gm.set;f.gm.set=(k,v)=>{if(!k.endsWith('.cancelled'))set(k,v);};assert.equal(f.hub.stop(),false);assert.equal(f.hub.status().reason,'CANCEL_UNCERTAIN');
+});
+test('retire also removes stale observation payload but never removes cancel fence',()=>{
+ const f=fixture();f.gm.del=k=>f.data.delete(k);f.hub.send(f.cmd(1));f.af.poll();f.hub.stop();
+ const k=[...f.data.keys()].find(k=>k.endsWith('.command')).replace(/command$/,'observation');
+ f.data.set(k,JSON.stringify({version:1,binding:f.binding,sequence:1,commandSequence:1,at:10000,live:{},progress:null}));
+ f.advance(86401000);assert.equal(mail.retire({...f.options,confirmed:true}),true);
+ assert.equal(f.data.size,2);assert.ok([...f.data.keys()].some(k=>k.endsWith('.retired')));assert.ok([...f.data.keys()].some(k=>k.endsWith('.cancelled')));
+});
