@@ -62,6 +62,7 @@ test('baseline conflicts and write uncertainty preserve fail-closed behavior',()
  f.store.remember({observation:f.store.read(),local:remote.values,remote,confirmed:true});
  const old=f.store.read();
  assert.throws(()=>f.store.remember({observation:old,local:{heal:true},remote:{revision:remote.revision,values:{heal:true}},confirmed:true}),/BASELINE_REVISION/);
+ assert.throws(()=>f.store.plan({observation:old,local:{heal:true},remote:{revision:remote.revision,values:{heal:true}}}),/BASELINE_REVISION/);
  const plan=f.store.plan({observation:old,local:{heal:false,interval:1300},remote:{revision:f.id(4),values:{heal:true,interval:1400}}});
  assert.equal(plan.plan.state,'conflict');assert.deepEqual(plan.plan.upload,{});assert.deepEqual(plan.plan.restore,{});
  const broken=cloud.baselineStore({storage:{getItem:f.storage.getItem,setItem:()=>{}},readContext:f.readContext,now:()=>10000});
