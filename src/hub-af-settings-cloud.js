@@ -49,6 +49,53 @@ function reconcile({baseline=null,local=null,remote=null}={}){
  if(conflicts.length)return result('conflict',{}, {},conflicts);
  return result(Object.keys(upload).length||Object.keys(restore).length?'ready':'aligned',upload,restore);
 }
+// Historical common baseline, not an execution or write grant. A trusted
+// caller must supply freshly observed AF settings and server profile, not
+// editor/default values. Storage is scoped by project, Google UID and AF device.
+function baselineStore({storage,readContext,now=Date.now}={}){
+ check(typeof storage?.getItem==='function'&&typeof storage?.setItem==='function'&&typeof readContext==='function'&&typeof now==='function','BASELINE_CONFIG');
+ const scope=()=>{
+  const c=readContext();check(c?.verified===true&&typeof c.projectId==='string'&&/^[a-z0-9-]{1,128}$/.test(c.projectId)&&typeof c.uid==='string'&&c.uid.length>0&&c.uid.length<=128&&!c.uid.includes('/')&&uuid(c.deviceId)&&uuid(c.sessionId)&&Number.isSafeInteger(c.epoch)&&c.epoch>=0,'BASELINE_CONTEXT');
+  return Object.freeze({projectId:c.projectId,uid:c.uid,deviceId:c.deviceId,sessionId:c.sessionId,epoch:c.epoch});
+ };
+ const key=c=>'pokerogue.hub.af-settings.baseline.v1:'+JSON.stringify([c.projectId,c.uid,c.deviceId]);
+ const guard=c=>check(same(c,scope()),'BASELINE_CONTEXT_CHANGED');
+ const time=()=>{const t=now();check(Number.isSafeInteger(t)&&t>=0,'BASELINE_TIME');return t;};
+ const parse=(raw,t)=>{
+  check(typeof raw==='string'&&raw.length<=8192,'BASELINE');
+  const x=JSON.parse(raw);check(obj(x)&&Object.keys(x).length===4&&x.schema===1&&uuid(x.revision)&&Number.isSafeInteger(x.verifiedAt)&&x.verifiedAt>=0&&x.verifiedAt<=t,'BASELINE');
+  return Object.freeze({schema:1,revision:x.revision,verifiedAt:x.verifiedAt,values:values(x.values)});
+ };
+ function read(){
+  const c=scope(),raw=storage.getItem(key(c));guard(c);
+  const baseline=raw===null?null:parse(raw,time());
+  return Object.freeze({context:c,expected:raw,baseline});
+ }
+ // The plan remains read-only. Existing history is not permission to sync.
+ function plan({observation,local,remote}={}){
+  const c=scope();check(observation&&same(observation.context,c)&&storage.getItem(key(c))===observation.expected,'BASELINE_CONFLICT');
+  const b=observation.expected===null?null:parse(observation.expected,time());
+  guard(c);
+  if(remote!==null)check(uuid(remote?.revision),'REMOTE');
+  return Object.freeze({baselineRevision:b?.revision??null,remoteRevision:remote?.revision??null,plan:reconcile({baseline:b?.values??null,local,remote:remote?.values??null}),authorized:false});
+ }
+ // Only explicit confirmation of equality advances the common baseline.
+ // No cloud/AF writes. LocalStorage is not an atomic cross-tab CAS: readback
+ // protects evidence only; future write operations still need independent CAS.
+ function remember({observation,local,remote,confirmed=false}={}){
+  check(confirmed===true&&observation&&uuid(remote?.revision),'BASELINE_CONFIRM');
+  const c=scope(),t=time();check(same(observation.context,c)&&storage.getItem(key(c))===observation.expected,'BASELINE_CONFLICT');
+  const l=values(local),r=values(remote.values);check(same(l,r),'BASELINE_NOT_ALIGNED');
+  const old=observation.expected===null?null:parse(observation.expected,t);
+  check(!old||old.revision!==remote.revision||same(old.values,r),'BASELINE_REVISION');
+  if(old?.revision===remote.revision&&same(old.values,r)){guard(c);return old;}
+  const next=JSON.stringify({schema:1,revision:remote.revision,verifiedAt:t,values:r});
+  guard(c);check(storage.getItem(key(c))===observation.expected,'BASELINE_CONFLICT');
+  storage.setItem(key(c),next);check(storage.getItem(key(c))===next,'BASELINE_WRITE_UNCERTAIN');guard(c);
+  return parse(next,t);
+ }
+ return Object.freeze({read,plan,remember});
+}
 function create({db,auth,sdk,idFactory=()=>crypto.randomUUID()}={}){
  check(db&&auth&&['doc','getDocFromServer','runTransaction','serverTimestamp'].every(k=>typeof sdk?.[k]==='function')&&typeof idFactory==='function','CONFIG');
  let busy=false;
@@ -85,5 +132,5 @@ function create({db,auth,sdk,idFactory=()=>crypto.randomUUID()}={}){
  }
  return Object.freeze({read,save});
 }
-return Object.freeze({create,decodeLocal,decodeRemote,values,differences,reconcile});
+return Object.freeze({create,decodeLocal,decodeRemote,values,differences,reconcile,baselineStore});
 });
