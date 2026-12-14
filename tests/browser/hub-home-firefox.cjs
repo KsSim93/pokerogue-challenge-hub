@@ -29,8 +29,16 @@ async function run(browser,viewport){
   // Exercise the actual sync.js download callback on the full home page, not an injected stub.
   for(const id of ['afSettingsRead','afSettingsSave'])assert.equal(await p.locator('#'+id).isDisabled(),true,id);
   const values={heal:false,interval:1200};
-  await p.locator('#afSettingsFile').setInputFiles({name:'settings.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schema:1,values}))});
-  await p.waitForFunction(()=>!document.getElementById('afSettingsExport').disabled);
+  // Firefox's buffer injection can dispatch an untrusted change; exercise the actual chooser with a disk file.
+  assert.equal(await p.locator('#afSettingsStatus').textContent(),'클라우드 연결 비활성 · 설정 JSON 편집/내보내기만 가능');
+  const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hub-home-settings-'));
+  try{
+   const fp=path.join(tmp,'settings.json');fs.writeFileSync(fp,JSON.stringify({schema:1,values}));
+   const [chooser]=await Promise.all([p.waitForEvent('filechooser',{timeout:5000}),p.locator('#afSettingsFile').click({timeout:5000})]);
+   await chooser.setFiles(fp);
+   await p.waitForFunction(()=>!document.getElementById('afSettingsExport').disabled);
+   assert.equal(await p.locator('#afSettingsStatus').textContent(),'설정 파일 확인 완료 · 서버에 저장하지 않았습니다.');
+  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
   const [settingsDownload]=await Promise.all([p.waitForEvent('download',{timeout:10000}),p.locator('#afSettingsExport').click()]);
   assert.equal(await settingsDownload.failure(),null);
   assert.equal(settingsDownload.suggestedFilename(),'pokerogue-af-settings-v1.json');
