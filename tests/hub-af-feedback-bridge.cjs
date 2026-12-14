@@ -88,3 +88,46 @@ test('기존 AF 관측을 재발송해 최신 진행으로 보이게 하지 않�
   tick(30000);row.lastAt+=5000;
   assert.equal(send(),false);assert.equal(JSON.parse([...data.values()][0]).sequence,1);
 });
+
+function restart() {
+  const f=fixture();
+  f.lease.localConsent=true;
+  f.mount();
+  f.tx.publish(f.job,f.stats,f.status);
+  f.tick();f.events.get('pagehide')();
+  f.tick(360000);
+  const registration={...f.args.registration,
+    sessionId:'00000000-0000-4000-8000-000000000071',
+    receiverId:'00000000-0000-4000-8000-000000000072'};
+  Object.assign(f.lease,registration,{confirmedAt:f.args.now(),confirmedObservationId:registration.observationId});
+  return {...f,args:{...f.args,registration}};
+}
+test('제안 만료 후 새 세션에서 재확인하면 이전 기록과 새 회신의 순번을 분리',()=>{
+  const f=restart();
+  assert.throws(()=>bridge.mount(f.args),/ACK/);
+  bridge.reconnect(f.args);
+  assert.match(f.text(),/^이전 연결 기록 · .*새 관측 대기/);
+  const tx=bridge.sender(f.args);
+  tx.publish(f.job,{...f.stats,active:false},f.status);f.tick();
+  assert.match(f.text(),/^일시정지/);
+  assert.equal(f.cache.size,1);
+});
+test('재확인 누락·만료·다른 관측·계정 불일치로 재연결 거부',()=>{
+  for(const change of [{confirmedAt:null},{confirmedAt:0},{confirmedObservationId:'other'},{sameAccount:false}]){
+    const f=restart();Object.assign(f.lease,change);
+    assert.throws(()=>bridge.reconnect(f.args),/CONFIRM|DISCONNECTED/);
+    assert.equal(f.timers.size,0);assert.equal(f.text(),undefined);
+  }
+});
+test('로컬 동의 철회 후 이전 기록을 비우고 새 회신만 허용',()=>{
+  const f=restart();bridge.reconnect(f.args);f.lease.localConsent=false;f.tick();
+  assert.equal(f.text(),'예약 관측 대기');assert.equal(f.cache.size,0);
+});
+test('타 기기·다른 예약·만료된 기록은 과거 화면에도 표시 금지',()=>{
+  for(const patch of [{deviceId:'unknown'},{proposalId:'other'},{speciesId:2},{at:0}]){
+    const f=restart(),[key,raw]=[...f.cache][0];
+    f.cache.set(key,JSON.stringify({...JSON.parse(raw),...patch}));
+    bridge.reconnect(f.args);
+    assert.equal(f.text(),'예약 관측 대기');assert.equal(f.cache.size,0);
+  }
+});

@@ -55,4 +55,4 @@ async function run(browser,viewport){
   console.log('PASS Firefox release gate + manual bridge + v2 files + explicit archive/history '+viewport.width+'x'+viewport.height);
  }finally{await ctx.close();}
 }
-(async()=>{const b=await firefox.launch({headless:true});try{console.log('Firefox '+b.version());for(const v of [{width:390,height:844},{width:1280,height:800}])await run(b,v);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const b=await firefox.launch({headless:true});try{console.log('Firefox '+b.version());for(const v of [{width:390,height:844},{width:1280,height:800}])await run(b,v);await require('./hub-af-feedback-firefox.cjs')(b);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

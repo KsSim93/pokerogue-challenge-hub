@@ -65,6 +65,25 @@
   function mount({reply, pending, live, gm, doc, win, now = Date.now, storage = null}) {
     const rx = core.fromSaved(reply,pending,live,now);
     const key = keyFor({receiverId:pending.receiverId,observationId:reply.receipt.observationId});
+    return panel({rx,key,gm,doc,win,live,storage,registration:{...reply.receipt,deviceId:pending.deviceId}});
+  }
+
+  // A fresh AF registration and a trusted confirmation in this session are mandatory.
+  // Do not replay the expired proposal or restore a saved lease.
+  function reconnect({registration, live, gm, doc, win, now = Date.now, storage = null}) {
+    const rx = core.channel(registration,live,now);
+    rx.summary();
+    const t = now(), lease = live();
+    if (!Number.isSafeInteger(lease?.confirmedAt) || lease.confirmedAt > t ||
+        t-lease.confirmedAt >= 300000 || lease.confirmedAt < registration.savedAt ||
+        lease.sessionId !== registration.sessionId || lease.receiverId !== registration.receiverId ||
+        lease.confirmedObservationId !== registration.observationId) throw Error('CONFIRM');
+    return panel({rx,key:keyFor(registration),registration,live,gm,doc,win,storage,restarting:true});
+  }
+
+  function panel({rx,key,registration,live,gm,doc,win,storage,restarting=false}) {
+    const cacheKey='af.hub.history.v1.'+registration.deviceId+'.'+registration.observationId;
+    let history=null;
     const anchor = doc.getElementById('queueDirectStatus');
     if (!anchor || doc.getElementById('afQueueProgress')) throw Error('PANEL');
     const el = doc.createElement('p');
@@ -76,7 +95,7 @@
     let timer = null, previous = null, stopped = false, cached = false;
     function clearCache() {
       if (!storage) return;
-      try { storage.removeItem(key); } catch { /* storage may be disabled */ }
+      try { storage.removeItem(cacheKey); } catch { /* storage may be disabled */ }
     }
     function dispose() {
       if (stopped) return;
@@ -92,22 +111,26 @@
         if (!el.isConnected || doc.getElementById('queueDirectStatus') !== anchor) return dispose();
         rx.summary();
         const save = storage && live()?.localConsent === true;
-        if (storage && !save && cached) { clearCache(); cached = false; }
+        if (storage && !save && cached) { clearCache(); cached = false; history = null; }
         const raw = gm.get(key,null);
         if (raw !== null && raw !== previous) {
           try {
             rx.receive(raw);
-            previous = raw;
+            previous = raw; history = null;
             if (save) {
               const snapshot = rx.checkpoint();
-              try { storage.setItem(key,snapshot); cached = true; }
+              try { storage.setItem(cacheKey,snapshot); cached = true; }
               catch { clearCache(); }
             }
           } catch (e) {
             if (!['REPLAY','CLOSED','STALE'].includes(e.code)) throw e;
           }
         }
-        const text = rx.summary();
+        let text = rx.summary();
+        if (history) {
+          try { text = rx.history(history)+' · 새 관측 대기'; }
+          catch { history=null; clearCache(); }
+        }
         if (el.textContent !== text) el.textContent = text;
       } catch {
         clearCache();
@@ -117,8 +140,12 @@
     try {
       if (storage && live()?.localConsent === true) {
         try {
-          const raw = storage.getItem(key);
-          if (raw !== null) { rx.restore(raw); cached = true; previous = raw; }
+          const raw = storage.getItem(cacheKey);
+          if (raw !== null) {
+            if (restarting) { rx.history(raw); history=raw; }
+            else { rx.restore(raw); previous=raw; }
+            cached = true;
+          }
         } catch { clearCache(); }
       } else clearCache();
       win.addEventListener('pagehide',dispose);
@@ -127,5 +154,5 @@
     } catch (e) { dispose(); throw e; }
     return Object.freeze({dispose});
   }
-  return Object.freeze({sender,mount});
+  return Object.freeze({sender,mount,reconnect});
 });

@@ -66,10 +66,10 @@
       if (local) check(lease.localConsent === true, 'LOCAL_CONSENT');
       return t;
     }
-    function validate(p, t, restoring = false) {
+    function validate(p, t, restoring = false, historical = false) {
       check(exact(p,['format','version',...fields,'sequence','at','state','reason','elapsedMs','candy','need','goals']) &&
         p.format === format && p.version === 1, 'HEADER');
-      check(fields.every(k => p[k] === ids[k]), 'BINDING');
+      check(fields.every(k => p[k] === ids[k] || (historical && (k === 'sessionId' || k === 'receiverId'))), 'BINDING');
       check(natural(p.sequence) && p.sequence > 0 && natural(p.at) &&
         p.at >= since && p.at <= t && t - p.at < (restoring ? 86400000 : 300000), 'STALE');
       check(natural(p.elapsedMs) && [p.candy,p.need].every(v => v === null || natural(v)), 'VALUE');
@@ -138,18 +138,32 @@
     }
     function summary() {
       const t = authorized(restored);
+      return describe(last,t,restored ? '저장된 기록 · ' : '');
+    }
+    // An old transport session can only contribute labelled display text.
+    // It never seeds sequence, elapsed, terminal state, or current authorization.
+    function history(raw) {
+      const t = authorized(true);
+      check(typeof raw === 'string' && raw.length <= 2048 && new TextEncoder().encode(raw).length <= 2048, 'SIZE');
+      let p;
+      try { p=JSON.parse(raw); } catch { check(false,'JSON'); }
+      check(object(p) && uuid(p.sessionId) && uuid(p.receiverId) &&
+        p.sessionId !== ids.sessionId && p.receiverId !== ids.receiverId, 'SESSION');
+      const checked = validate(p,t,true,true);
+      return describe(checked,t,'이전 연결 기록 · ',true);
+    }
+    function describe(last,t,prefix,historical=false) {
       if (!last) return '예약 관측 대기';
-      const prefix = restored ? "저장된 기록 · " : "";
       if (last.state === 'failed') return prefix + '예약 실패 · ' + ({
         JOB_REMOVED:'예약 삭제', GOALS_CHANGED:'목표 변경', RUN_FAILED:'런 실패'
       })[last.reason];
-      if (last.state !== 'completed' && t-last.at >= 300000) return '새 관측 대기';
+      if (!historical && last.state !== 'completed' && t-last.at >= 300000) return '새 관측 대기';
       const label = {active:'진행 중',paused:'일시정지',completed:'예약 목표 완료'}[last.state];
       const rows = Object.values(last.goals);
       const balance = last.need > 0 ? ' · 사탕 ' + (last.candy ?? '?') + '/' + last.need : '';
       return prefix + label + ' · 충족 조건 ' + rows.filter(Boolean).length + '/' + rows.length + balance;
     }
-    return Object.freeze({encode,receive,summary,checkpoint,restore});
+    return Object.freeze({encode,receive,summary,checkpoint,restore,history});
   }
   return Object.freeze({channel,fromSaved});
 });
