@@ -82,7 +82,8 @@ test('필드 주입, 일부 목표만 완료, 모순된 수량, 비정상 본문
 if (process.env.AF_FEEDBACK_SOURCE) test('AF #88 실제 목표 판정과 통계 관측 교차 검증',()=>{
   const bytes = require('node:fs').readFileSync(process.env.AF_FEEDBACK_SOURCE);
   const hash = require('node:crypto').createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
-  assert.ok(['6755ac644721949efe37ef320265be1c225fd4a2','b7744d2fd8e78bc75d973a113ed169df7d2bfd3b'].includes(hash));
+  const localHash='381ba776a521f8efa9cb86f76cf3d5ac8ac0f041';
+  assert.ok([localHash,'6755ac644721949efe37ef320265be1c225fd4a2','b7744d2fd8e78bc75d973a113ed169df7d2bfd3b'].includes(hash));
   const source=bytes.toString();
   const block=(start,end)=>{
     const a=source.indexOf(start), b=source.indexOf(end,a);
@@ -104,6 +105,9 @@ if (process.env.AF_FEEDBACK_SOURCE) test('AF #88 실제 목표 판정과 통계 
   const {proposalId,observationId,speciesId,savedAt}=saved;
   job.hubReceipt={proposalId,observationId,speciesId,savedAt};
   let t=savedAt;
+  const localChannel=hash===localHash?new Function(
+    block('  const afLocalProgressKey=', '  function afDexBridgeHubBoot(')+';return afLocalChannel;')():null;
+  const localTx=localChannel?.(saved,()=>({...saved,until:t+20000,consent:true,localConfirmed:true}),()=>t);
   const data=new Map();
   const gm={get:k=>data.get(k),set:(k,v)=>data.set(k,v),remove:k=>data.delete(k)};
   const transport=sender({registration:saved,gm,now:()=>t,
@@ -119,6 +123,7 @@ if (process.env.AF_FEEDBACK_SOURCE) test('AF #88 실제 목표 판정과 통계 
     assert.equal(transport.observe(job,rows,api.afQueueStatsKey,status),true);
     const raw=[...data.values()][0];
     assert.equal(raw,tx.encode(i,r.elapsedMs,r.active,status));
+    if(localTx)assert.equal(localTx.encode(i,r.elapsedMs,r.active,status),raw);
     assert.doesNotMatch(raw,/mock|starterData|trainerId/);
     const reply=rx.receive(raw);
     assert.equal(reply.state,i===3?'completed':'active');
