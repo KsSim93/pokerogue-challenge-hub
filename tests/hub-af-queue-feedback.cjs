@@ -288,3 +288,21 @@ if([integratedAFHash,hotfixAFHash,abilityFileAFHash,abilityDirectAFHash,eventAFH
   const merged=api.merge(job,api.normalize({target:'프테라',speciesId:142,goals:{normalMask:2}}));
   assert.equal(merged.goals.normalMask,3);assert.equal(merged.goals.hidden,true);assert.equal(merged.hubReceipt,undefined);
 });
+
+test('v3 예약 전용 feedback v2: 일반 1·2와 숨특은 모두 실제 관측되어야 완료',()=>{
+  const {saved,lease}=setup();saved.feedbackVersion=2;saved.goalKeys=['ability0','ability1','hidden'];
+  const now=saved.savedAt, live=()=>({...lease,...saved,until:now+20000});
+  const tx=channel(saved,live,()=>now),rx=channel(saved,live,()=>now);
+  const observe=(sequence,mask,active)=>tx.encode(sequence,sequence*1000,active,{candy:0,need:0,complete:mask===7,rows:saved.goalKeys.map((key,i)=>({key,done:!!(mask&(1<<i))}))});
+  assert.equal(rx.receive(observe(1,1,true)).state,'active');assert.match(rx.summary(),/일반 1 완료.*일반 2 미해금.*숨특 미해금/);
+  assert.throws(()=>rx.receive(edit(observe(2,3,false),{state:'completed'})),/STATE/);
+  assert.throws(()=>rx.receive(edit(observe(2,3,false),{version:1})),/HEADER/);
+  assert.throws(()=>rx.receive(edit(observe(2,3,false),{goals:{ability0:true,hidden:true}})),/GOALS/);
+  assert.equal(rx.receive(observe(2,3,false)).state,'paused');assert.equal(rx.receive(observe(3,7,false)).state,'completed');
+  assert.equal(rx.recommendNext({}),null);assert.throws(()=>rx.receive(observe(4,7,false)),/CLOSED/);
+  assert.equal(tx.encode(4,0,false,null),null);
+  assert.throws(()=>channel({...saved,feedbackVersion:1},live,()=>now),/GOALS/);
+  assert.throws(()=>channel({...saved,goalKeys:['hidden']},live,()=>now),/GOALS/);
+  assert.throws(()=>channel({...saved,goalKeys:['ability0','ability0']},live,()=>now),/GOALS/);
+  const bad=channel(saved,live,()=>now);assert.equal(bad.receive(tx.encode(1,0,false,null,'JOB_REMOVED')).state,'failed');
+});
