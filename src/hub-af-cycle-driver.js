@@ -101,8 +101,8 @@ function checkpointStore({storage,deviceId,accountBinding,now=Date.now}={}){
  const key='pokerogue.hub.cycle.history.v1:'+accountBinding+':'+deviceId;
  const inspect=raw=>cycle.inspectCheckpoint(raw,{deviceId,now:now()});
  function write(raw){
-   inspect(raw);const old=storage.getItem(key);
-   if(old!==null){const prev=inspect(old),next=inspect(raw);if(next.observedAt<prev.observedAt)throw Error('HISTORY_REPLAY');}
+   const t=now(),next=cycle.inspectCheckpoint(raw,{deviceId,now:t}),old=storage.getItem(key);
+   if(old!==null){const prev=cycle.checkpointTimestamp(old,{deviceId,now:t});if(next.observedAt<prev)throw Error('HISTORY_REPLAY');}
    storage.setItem(key,raw);if(storage.getItem(key)!==raw)throw Error('HISTORY_WRITE_UNCERTAIN');
  }
  function read(){try{const raw=storage.getItem(key);return raw===null?null:inspect(raw);}catch{return null;}}

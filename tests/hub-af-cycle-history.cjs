@@ -23,3 +23,18 @@ test('bad or stale checkpoint cannot overwrite valid record; uncertain write fai
  const old=JSON.parse(f.raw);old.at-=1;assert.throws(()=>s.write(JSON.stringify(old)),/HISTORY_REPLAY/);
  const broken=driver.checkpointStore({...f.cfg,storage:{getItem:()=>null,setItem:()=>{}}});assert.throws(()=>broken.write(f.raw),/HISTORY_WRITE_UNCERTAIN/);
 });
+
+test('expired old checkpoint remains unreadable but a fresh valid checkpoint replaces it',()=>{
+ const f=fixture();let t=f.cfg.now();const s=driver.checkpointStore({...f.cfg,now:()=>t});s.write(f.raw);
+ t+=86400000;assert.equal(s.read().current,142);t++;assert.equal(s.read(),null);
+ assert.throws(()=>s.write(f.raw),/CHECKPOINT/);assert.throws(()=>s.reconcile(()=>null),/CHECKPOINT/);
+ const fresh=JSON.parse(f.raw);fresh.at=t;fresh.current={...fresh.current,savedAt:t-10,speciesId:7};
+ s.write(JSON.stringify(fresh));assert.equal(s.read().current,7);assert.equal(s.read().resumeAllowed,false);
+});
+test('timestamp-only comparison never accepts corrupt, wrong-device, or future previous records',()=>{
+ for(const mutate of [p=>{p.at+=1},p=>{p.binding.deviceId=uuid(9)},p=>{p.current.savedAt=p.at+1}]){
+  const f=fixture(),s=driver.checkpointStore(f.cfg);s.write(f.raw);
+  const bad=JSON.parse(f.raw);mutate(bad);const key=[...f.m.keys()][0];f.m.set(key,JSON.stringify(bad));
+  assert.throws(()=>s.write(f.raw),/CHECKPOINT/);assert.equal(f.m.get(key),JSON.stringify(bad));
+ }
+});

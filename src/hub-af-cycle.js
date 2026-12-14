@@ -98,14 +98,20 @@
      tick:()=>guarded(()=>status()),stop:()=>halt('USER_STOP'),status,checkpoint});
  }
  // P3 display only. No restored consent, no command, no automatic continuation.
- function inspectCheckpoint(raw,{deviceId,now=Date.now()}={}){
+ function decodeCheckpoint(raw,{deviceId,now=Date.now()}={}){
    check(typeof raw==='string'&&raw.length<=8192&&uuid(deviceId)&&nat(now),'CHECKPOINT');
    let p;try{p=JSON.parse(raw);}catch{fail('CHECKPOINT');}
    check(exact(p,['format','version','binding','current','completed','phase','reason','at'])&&p.format==='pokerogue.hub.cycle.checkpoint'&&p.version===1&&
      exact(p.binding,bindingKeys)&&bindingKeys.every(k=>uuid(p.binding[k]))&&p.binding.deviceId===deviceId&&validReceipt(p.current)&&
-     idList(p.completed,10)&&nat(p.at)&&p.at<=now&&now-p.at<=86400000&&p.current.savedAt<=p.at&&
+     idList(p.completed,10)&&nat(p.at)&&p.at<=now&&p.current.savedAt<=p.at&&
      ['monitoring','capture','waitingSnapshot','send','waitingSave','start','waitingStart','halted','finished'].includes(p.phase)&&
      (p.reason===null||typeof p.reason==='string'&&p.reason.length<=80),'CHECKPOINT');
+   return p;
+ }
+ // Timestamp-only validation for replacement/replay checks; no historical or resume authority.
+ function checkpointTimestamp(raw,opts){return decodeCheckpoint(raw,opts).at;}
+ function inspectCheckpoint(raw,{deviceId,now=Date.now()}={}){
+   const p=decodeCheckpoint(raw,{deviceId,now});check(now-p.at<=86400000,'CHECKPOINT');
    return Object.freeze({state:'reapproval-required',historical:true,resumeAllowed:false,current:p.current.speciesId,
      completed:Object.freeze([...p.completed]),previousPhase:p.phase,previousReason:p.reason,observedAt:p.at});
  }
@@ -132,5 +138,5 @@
    return Object.freeze({...base,reconciliation:uncertain?'manual-review-required':'receipt-matched',
      sessionChanged:observed.sessionId!==record.binding.sessionId});
  }
- return Object.freeze({create,inspectCheckpoint,reconcileCheckpoint});
+ return Object.freeze({create,inspectCheckpoint,reconcileCheckpoint,checkpointTimestamp});
 });
