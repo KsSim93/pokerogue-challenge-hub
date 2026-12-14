@@ -52,6 +52,11 @@ jobs:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
           CI: 'true'
         run: npx --no-install firebase emulators:exec --only firestore --project demo-pokerogue-hub-cloud-dex --config firebase.dex-emulator.json "node tests/hub-af-cloud-rules-emulator.cjs"
+      - name: Verify monitor-only production candidate in isolated emulator
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+          CI: 'true'
+        run: npx --no-install firebase emulators:exec --only firestore --project demo-pokerogue-hub-monitor-only --config firebase.monitor-emulator.json "node tests/emulator/hub-monitor-only.cjs"
   firefox:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -73,3 +78,6 @@ jobs:
 
       - name: AF settings panel mobile Firefox gate and JSON exchange
         run: NODE_PATH="$RUNNER_TEMP/hub-browser/node_modules" timeout 60s node tests/browser/hub-settings-firefox.cjs
+
+      - name: Mobile cycle approval UI and authorization gate
+        run: NODE_PATH="$RUNNER_TEMP/hub-browser/node_modules" timeout 60s node tests/browser/hub-cycle-controls-firefox.cjs
