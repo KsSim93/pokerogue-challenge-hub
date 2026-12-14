@@ -64,5 +64,47 @@ service cloud.firestore {
         && request.resource.data.values.keys().hasAll(resource.data.values.keys());
       // No list, delete, game data, execution flags, or extra document IDs.
     }
+
+    // Read-only monitoring candidate; independent of all execution/settings gates.
+    match /users/{uid}/afMonitor/latest {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function n(x, hi) { return x is int && x >= 0 && x <= hi; }
+      function opt(x, hi) { return x == null || n(x, hi); }
+      function goal(x) { return x is int && x >= 0 && x <= 3; }
+      function validGoals(g) {
+        return g is map && g.keys().hasOnly(['ability0','ability1','hidden','passive','cost','nature','candy'])
+          && g.keys().hasAll(['ability0','ability1','hidden','passive','cost','nature','candy'])
+          && goal(g.ability0) && goal(g.ability1) && goal(g.hidden) && goal(g.passive)
+          && goal(g.cost) && goal(g.nature) && goal(g.candy);
+      }
+      function valid() {
+        let d = request.resource.data;
+        let k = ['format','version','publisher','sequence','state','wave','speciesId','goals','candyHave','candyNeed','candyDelta','voucherDelta','queueRemaining','queueCompleted','lastCompletedSpeciesId','error','observedAt','updatedAt'];
+        return d.keys().hasAll(k) && d.keys().hasOnly(k)
+          && d.format == 'pokerogue.hub.af-monitor' && d.version is int && d.version == 1
+          && d.publisher is string && d.publisher.matches('[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
+          && n(d.sequence,2147483647) && d.sequence > 0
+          && d.state in ['idle','running','stopped','restarting','error']
+          && opt(d.wave,200) && opt(d.speciesId,100000) && validGoals(d.goals)
+          && opt(d.candyHave,100000000) && opt(d.candyNeed,100000000)
+          && (d.candyDelta == null || (d.candyDelta is int && d.candyDelta >= -100000000 && d.candyDelta <= 100000000))
+          && (d.voucherDelta == null || (d.voucherDelta is int && d.voucherDelta >= -100000000 && d.voucherDelta <= 100000000))
+          && opt(d.queueRemaining,50) && opt(d.queueCompleted,100000000) && opt(d.lastCompletedSpeciesId,100000)
+          && d.error in ['none','engine','safety','connection','unknown']
+          && d.observedAt is timestamp && d.observedAt >= request.time - duration.value(60,'s')
+          && d.observedAt <= request.time + duration.value(5,'s')
+          && d.updatedAt == request.time;
+      }
+      allow get: if owner();
+      allow create: if owner() && valid();
+      allow update: if owner() && valid() &&
+        ((request.resource.data.publisher == resource.data.publisher
+          && request.resource.data.sequence > resource.data.sequence
+          && request.resource.data.observedAt >= resource.data.observedAt)
+        || (request.resource.data.publisher != resource.data.publisher
+          && resource.data.updatedAt <= request.time - duration.value(90,'s')));
+      allow delete: if owner();
+      // No list, other document IDs, commands, tokens, logs, saves, or settings.
+    }
   }
 }
