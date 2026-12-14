@@ -40,6 +40,30 @@ const data=(extra={})=>({format:'pokerogue.hub.cloud-dex',version:1,catalogRevis
   await assertSucceeds(getDoc(legacy(a)));
   await assertFails(getDoc(legacy(b)));
   await assertFails(deleteDoc(legacy(a)));
-  console.log('24 Firestore rules assertions passed (loopback emulator)');
+  const settings=(db,id=uid)=>doc(db,'users',id,'afSettings','profile');
+  const profile=(extra={})=>({format:'pokerogue.hub.af-settings',schema:1,revision,parentRevision:null,values:{heal:false,interval:1200,natureMode:'off'},updatedAt:serverTimestamp(),...extra});
+  await assertFails(getDoc(settings(u)));
+  await assertFails(getDoc(settings(b)));
+  await assertFails(setDoc(settings(u),profile()));
+  await assertFails(setDoc(settings(b),profile()));
+  await assertFails(setDoc(doc(a,'users',uid,'afSettings','other'),profile()));
+  for(const extra of [
+    {values:{}},{values:{running:true}},{values:{token:'secret'}},{values:{queue:[]}},
+    {values:{heal:0}},{values:{interval:0}},{values:{hours:25}},{values:{maxWave:150.5}},
+    {values:{natureMode:'other'}},{values:{biomeMode:'other'}},{values:{heal:{value:false}}},
+    {schema:2},{revision:'invalid'},{parentRevision:nextRevision},{extra:true},{updatedAt:Timestamp.fromMillis(1)}
+  ])await assertFails(setDoc(settings(a),profile(extra)));
+  await assertSucceeds(setDoc(settings(a),profile()));
+  const saved=(await assertSucceeds(getDoc(settings(a)))).data();
+  if(saved.values.heal!==false||saved.values.interval!==1200)throw Error('settings lost');
+  await assertFails(getDocs(collection(a,'users',uid,'afSettings')));
+  await assertFails(setDoc(settings(a),profile({revision:nextRevision})));
+  await assertFails(setDoc(settings(a),profile({parentRevision:revision})));
+  await assertFails(setDoc(settings(a),profile({revision:nextRevision,parentRevision:revision,values:{heal:true}})));
+  await assertSucceeds(setDoc(settings(a),profile({revision:nextRevision,parentRevision:revision,values:{...saved.values,biomeMode:'training'}})));
+  await assertFails(setDoc(settings(a),profile({revision:'00000000-0000-4000-8000-000000000003',parentRevision:revision})));
+  await assertFails(deleteDoc(settings(a)));await assertFails(deleteDoc(settings(b)));
+  await assertSucceeds(getDoc(legacy(a)));
+  console.log('Existing dex/record and #39 settings isolation, type and revision rules passed (loopback emulator)');
  }finally{await env.cleanup()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -29,5 +29,40 @@ service cloud.firestore {
       allow update: if owner() && valid() && request.resource.data.revision != resource.data.revision;
       allow delete: if owner();
     }
+    // #39 settings candidate only; not a live rules deployment.
+    match /users/{uid}/afSettings/profile {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function revision(v) {
+        return v is string && v.matches('[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}');
+      }
+      function boolField(v, key) { return !(key in v) || v[key] is bool; }
+      function numberField(v, key, lo, hi) {
+        return !(key in v) || (v[key] is number && v[key] >= lo && v[key] <= hi);
+      }
+      function validValues(v) {
+        return v is map && v.keys().size() > 0
+          && v.keys().hasOnly(['interval','hours','maxWave','heal','revive','autoSwitch','collect','natureMode','protectRare','rotate','mystery','biomeMode'])
+          && numberField(v,'interval',300,5000) && numberField(v,'hours',1,24)
+          && (!('maxWave' in v) || (v.maxWave is int && v.maxWave >= 1 && v.maxWave <= 199))
+          && boolField(v,'heal') && boolField(v,'revive') && boolField(v,'autoSwitch') && boolField(v,'collect')
+          && boolField(v,'protectRare') && boolField(v,'rotate') && boolField(v,'mystery')
+          && (!('natureMode' in v) || v.natureMode in ['fit','major','all','off'])
+          && (!('biomeMode' in v) || v.biomeMode in ['balanced','survival','collection','training','random','first']);
+      }
+      function valid() {
+        let d = request.resource.data;
+        return d.keys().hasAll(['format','schema','revision','parentRevision','values','updatedAt'])
+          && d.keys().hasOnly(['format','schema','revision','parentRevision','values','updatedAt'])
+          && d.format == 'pokerogue.hub.af-settings' && d.schema is int && d.schema == 1
+          && revision(d.revision) && validValues(d.values) && d.updatedAt == request.time;
+      }
+      allow get: if owner();
+      allow create: if owner() && valid() && request.resource.data.parentRevision == null;
+      allow update: if owner() && valid()
+        && request.resource.data.parentRevision == resource.data.revision
+        && request.resource.data.revision != resource.data.revision
+        && request.resource.data.values.keys().hasAll(resource.data.values.keys());
+      // No list, delete, game data, execution flags, or extra document IDs.
+    }
   }
 }
