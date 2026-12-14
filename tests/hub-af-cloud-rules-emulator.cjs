@@ -79,5 +79,34 @@ const data=(extra={})=>({format:'pokerogue.hub.cloud-dex',version:1,catalogRevis
   assert.equal((await getDocFromServer(settings(a))).data().values.hours,6);
   console.log('Actual modular Firebase SDK transaction, stale revision, UID separation and sparse settings PASS');
   console.log('Existing dex/record and #39 settings isolation, type and revision rules passed (loopback emulator)');
+  // Remote monitoring candidate: actual SDK, UID isolation, typed payload, lease and stale observation.
+  const monitor=require('../src/hub-af-monitor.js'),mon=(db,id=uid)=>doc(db,'users',id,'afMonitor','latest');
+  const sample={state:'running',wave:50,speciesId:142,goals:{ability0:1,ability1:3,hidden:0,passive:0,cost:0,nature:0,candy:2},candyHave:24,candyNeed:40,candyDelta:4,voucherDelta:1,queueRemaining:2,queueCompleted:1,lastCompletedSpeciesId:248,error:'none'};
+  const packet=(extra={})=>({format:'pokerogue.hub.af-monitor',version:1,publisher:revision,sequence:1,...sample,observedAt:Timestamp.now(),updatedAt:serverTimestamp(),...extra});
+  await assertFails(getDoc(mon(u)));await assertFails(getDoc(mon(b)));
+  await assertFails(setDoc(mon(u),packet()));await assertFails(setDoc(mon(b),packet()));
+  await assertFails(setDoc(doc(a,'users',uid,'afMonitor','other'),packet()));
+  for(const extra of [{token:'secret'},{save:{}},{command:'start'},{wave:201},{goals:{...sample.goals,secret:1}},{error:'raw error or credential'},{state:'start'},{observedAt:Timestamp.fromMillis(1)},{updatedAt:Timestamp.fromMillis(1)}])await assertFails(setDoc(mon(a),packet(extra)));
+  await assertSucceeds(setDoc(mon(a),packet()));
+  await assertFails(getDocs(collection(a,'users',uid,'afMonitor')));
+  await assertFails(setDoc(mon(a),packet()));
+  await assertFails(setDoc(mon(a),packet({publisher:nextRevision,sequence:2})));
+  await assertSucceeds(setDoc(mon(a),packet({sequence:2})));
+  await assertFails(deleteDoc(mon(b)));await assertSucceeds(deleteDoc(mon(a)));
+  const ma={currentUser:{uid}},ms={doc,getDocFromServer,runTransaction,serverTimestamp,Timestamp};
+  const pub=monitor.create({role:'publisher',enabled:true,db:a,auth:ma,sdk:ms,consent:()=>true,idFactory:()=>revision});
+  const reader=monitor.create({role:'reader',enabled:true,db:a,auth:ma,sdk:ms,consent:()=>true});
+  assert.equal(reader.publish,undefined);assert.equal(pub.read,undefined);
+  await pub.publish(sample,Date.now());
+  const observed=await reader.read();assert.equal(observed.status,'recent');assert.deepEqual(observed.data.sample,sample);
+  assert.equal(monitor.freshness(observed.data,observed.data.updatedAt+90001),'stale');
+  const other=monitor.create({role:'reader',enabled:true,db:b,auth:{currentUser:{uid:'bob'}},sdk:ms,consent:()=>true});
+  assert.equal((await other.read()).status,'missing');
+  await assert.rejects(pub.publish({...sample,token:'secret'},Date.now()),/OBSERVATION/);
+  await assert.rejects(pub.publish(sample,Date.now()-120000),/STALE_SAMPLE/);
+  ma.currentUser={uid:'bob'};await assert.rejects(reader.read(),/CONSENT_OR_ACCOUNT/);ma.currentUser={uid};
+  await pub.revoke();assert.equal((await reader.read()).status,'missing');
+  console.log('AF monitor actual modular SDK: owner isolation, fixed observation, freshness, writer lease, read-only role and revoke PASS');
+
  }finally{await env.cleanup()}
 })().catch(e=>{console.error(e);process.exitCode=1});
