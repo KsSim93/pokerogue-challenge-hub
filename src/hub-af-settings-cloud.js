@@ -76,7 +76,7 @@ function baselineStore({storage,readContext,now=Date.now}={}){
   const c=scope();check(observation&&same(observation.context,c)&&storage.getItem(key(c))===observation.expected,'BASELINE_CONFLICT');
   const b=observation.expected===null?null:parse(observation.expected,time());
   guard(c);
-  if(remote!==null)check(uuid(remote?.revision),'REMOTE');
+  if(remote!==null){check(uuid(remote?.revision),'REMOTE');const r=values(remote.values);check(!b||b.revision!==remote.revision||same(b.values,r),'BASELINE_REVISION');}
   return Object.freeze({baselineRevision:b?.revision??null,remoteRevision:remote?.revision??null,plan:reconcile({baseline:b?.values??null,local,remote:remote?.values??null}),authorized:false});
  }
  // Only explicit confirmation of equality advances the common baseline.
