@@ -70,3 +70,26 @@ test('P3 저장 receipt 대조는 동일 계정 관측과 정확한 식별자를
  const p=cycle.reconcileCheckpoint(pending,{deviceId:f.binding.deviceId,now:f.clock(),readStored:()=>observed});
  assert.equal(p.reconciliation,'manual-review-required');assert.equal(p.automaticReplay,false);
 });
+
+test('P2 불확실 저장/실행 응답은 중지·만료·거부 후에도 이력에 남고 자동 재생하지 않음',()=>{
+ const inspect=f=>cycle.inspectCheckpoint(f.core.checkpoint(),{deviceId:f.binding.deviceId,now:f.clock()});
+ const a=setup();a.progress(7);a.capture();a.core.takeCommand();a.advance(120000);a.core.tick();
+ assert.equal(inspect(a).previousPhase,'halted');assert.equal(inspect(a).uncertain,'waitingSave');
+ const observed={deviceId:a.binding.deviceId,sessionId:uid(71),sameAccount:true,queued:[142],receipts:[JSON.parse(a.core.checkpoint()).current]};
+ const result=cycle.reconcileCheckpoint(a.core.checkpoint(),{deviceId:a.binding.deviceId,now:a.clock(),readStored:()=>observed});
+ assert.equal(result.reconciliation,'manual-review-required');assert.equal(result.automaticReplay,false);assert.equal(result.resumeAllowed,false);
+ assert.equal(a.core.takeCommand(),null);
+ const b=setup();b.progress(7);b.capture();const sent=b.core.takeCommand();b.save(sent,x=>({...x,state:'rejected'}));
+ assert.equal(inspect(b).uncertain,'waitingSave');
+ const c=setup();c.progress(7);c.capture();c.save(c.core.takeCommand());
+ assert.equal(inspect(c).uncertain,null);c.core.takeCommand();c.core.stop();
+ assert.equal(inspect(c).uncertain,'waitingStart');assert.equal(c.core.takeCommand(),null);
+ const d=setup();d.progress(7);d.capture();d.save(d.core.takeCommand());d.start();d.core.stop();
+ assert.equal(inspect(d).uncertain,null);
+ const e=setup();e.progress(7);e.capture();e.core.stop();
+ assert.equal(inspect(e).uncertain,null);
+ const old=JSON.parse(a.core.checkpoint());old.version=1;old.phase='waitingSave';delete old.uncertain;
+ assert.equal(cycle.inspectCheckpoint(JSON.stringify(old),{deviceId:a.binding.deviceId,now:a.clock()}).uncertain,'waitingSave');
+ const bad=JSON.parse(a.core.checkpoint());bad.phase='monitoring';
+ assert.throws(()=>cycle.inspectCheckpoint(JSON.stringify(bad),{deviceId:a.binding.deviceId,now:a.clock()}),/CHECKPOINT/);
+});

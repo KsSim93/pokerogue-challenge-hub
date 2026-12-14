@@ -20,7 +20,7 @@
    check(Number.isInteger(maxJobs)&&maxJobs>=1&&maxJobs<=10&&typeof now==='function'&&typeof readLive==='function'&&typeof validate==='function'&&typeof idFactory==='function','CONFIG');
    const started=now();check(nat(started)&&nat(deadline)&&deadline>started&&deadline-started<=3600000&&receipt.savedAt<=started,'CLOCK');
    binding=Object.freeze({...binding});goalKeys=Object.freeze([...goalKeys]);let current=Object.freeze({...receipt});
-   let phase='monitoring',reason=null,seq=0,command=null,until=null,pending=null,completed=[],visited=new Set([receipt.speciesId]),observationIds=new Set([receipt.observationId]),proposalIds=new Set([receipt.proposalId]),lastClock=started;
+   let phase='monitoring',reason=null,seq=0,command=null,until=null,pending=null,completed=[],visited=new Set([receipt.speciesId]),observationIds=new Set([receipt.observationId]),proposalIds=new Set([receipt.proposalId]),lastClock=started,uncertain=null;
    const setPhase=(value)=>{phase=value;};
    function halt(code,finished=false){if(!closed(phase)){reason=code;phase=finished?'finished':'halted';command=null;pending=null;until=null;}return null;}
    let trustKey=null;
@@ -56,6 +56,7 @@
      if(c.kind==='start')check(live.queued.includes(current.speciesId)&&live.queueRevision===pending.savedRevision,'QUEUE_CHANGED');
      command=null; // Keep the original issuance deadline; dispatch cannot renew it.
      setPhase(c.kind==='capture'?'waitingSnapshot':c.kind==='send'?'waitingSave':'waitingStart');
+      if(c.kind==='send'||c.kind==='start')uncertain=phase;
      if(c.kind==='send'){pending.sentAt=t;pending.until=until;}
      return c;
    });}
@@ -83,17 +84,17 @@
      rx=feedback.fromSaved(reply,{proposalId:pending.proposalId,speciesId:pending.speciesId,receiverId:binding.receiverId,
        sessionId:binding.sessionId,deviceId:binding.deviceId,goalKeys:[...goalKeys],feedbackVersion:2,until:pending.until},()=>lease(r),now);
      current=Object.freeze({...r});visited.add(r.speciesId);observationIds.add(r.observationId);
-     pending.savedRevision=live.queueRevision;until=null;issue('start',{speciesId:r.speciesId,receipt:current,expectedQueueRevision:live.queueRevision});
+     pending.savedRevision=live.queueRevision;uncertain=null;until=null;issue('start',{speciesId:r.speciesId,receipt:current,expectedQueueRevision:live.queueRevision});
      return current;
    });}
    function acknowledgeStart(result){return guarded(({live})=>{
      check(phase==='waitingStart'&&exact(result,['observationId','speciesId','state'])&&
        result.observationId===current.observationId&&result.speciesId===current.speciesId&&['running','queued'].includes(result.state)&&
        live.schedulerObservationId===current.observationId&&live.schedulerState===result.state&&live.queued.includes(current.speciesId)&&live.queueRevision===pending.savedRevision,'START_FAILED');
-     pending=null;until=null;setPhase('monitoring');return true;
+     pending=null;uncertain=null;until=null;setPhase('monitoring');return true;
    });}
    function status(){return Object.freeze({phase,reason,cycleId:binding.cycleId,sequence:seq,current:current.speciesId,completed:Object.freeze([...completed]),registered:visited.size,maxJobs,deadline});}
-   function checkpoint(){return JSON.stringify({format:'pokerogue.hub.cycle.checkpoint',version:1,binding:{...binding},current:{...current},completed:[...completed],phase,reason,at:lastClock});}
+   function checkpoint(){return JSON.stringify({format:'pokerogue.hub.cycle.checkpoint',version:2,binding:{...binding},current:{...current},completed:[...completed],phase,reason,at:lastClock,uncertain});}
    return Object.freeze({receiveProgress,takeCommand,offerSnapshot,acknowledgeSaved,acknowledgeStart,
      tick:()=>guarded(()=>status()),stop:()=>halt('USER_STOP'),status,checkpoint});
  }
@@ -101,11 +102,17 @@
  function decodeCheckpoint(raw,{deviceId,now=Date.now()}={}){
    check(typeof raw==='string'&&raw.length<=8192&&uuid(deviceId)&&nat(now),'CHECKPOINT');
    let p;try{p=JSON.parse(raw);}catch{fail('CHECKPOINT');}
-   check(exact(p,['format','version','binding','current','completed','phase','reason','at'])&&p.format==='pokerogue.hub.cycle.checkpoint'&&p.version===1&&
+   const keys=['format','version','binding','current','completed','phase','reason','at'];
+    const legacy=p?.version===1;
+    check((legacy?exact(p,keys):p?.version===2&&exact(p,[...keys,'uncertain']))&&p.format==='pokerogue.hub.cycle.checkpoint'&&
      exact(p.binding,bindingKeys)&&bindingKeys.every(k=>uuid(p.binding[k]))&&p.binding.deviceId===deviceId&&validReceipt(p.current)&&
      idList(p.completed,10)&&nat(p.at)&&p.at<=now&&p.current.savedAt<=p.at&&
      ['monitoring','capture','waitingSnapshot','send','waitingSave','start','waitingStart','halted','finished'].includes(p.phase)&&
      (p.reason===null||typeof p.reason==='string'&&p.reason.length<=80),'CHECKPOINT');
+    const waiting=['waitingSave','waitingStart'];
+    if(legacy)p.uncertain=waiting.includes(p.phase)?p.phase:null;
+    else check((p.uncertain===null||waiting.includes(p.uncertain))&&
+      (waiting.includes(p.phase)?p.uncertain===p.phase:p.phase==='halted'||p.uncertain===null),'CHECKPOINT');
    return p;
  }
  // Timestamp-only validation for replacement/replay checks; no historical or resume authority.
@@ -113,7 +120,7 @@
  function inspectCheckpoint(raw,{deviceId,now=Date.now()}={}){
    const p=decodeCheckpoint(raw,{deviceId,now});check(now-p.at<=86400000,'CHECKPOINT');
    return Object.freeze({state:'reapproval-required',historical:true,resumeAllowed:false,current:p.current.speciesId,
-     completed:Object.freeze([...p.completed]),previousPhase:p.phase,previousReason:p.reason,observedAt:p.at});
+     completed:Object.freeze([...p.completed]),previousPhase:p.phase,previousReason:p.reason,observedAt:p.at,uncertain:p.uncertain});
  }
  // P3 read-only reconciliation against independently observed AF storage.
  // A checkpoint cannot grant permission or resolve an uncertain write by itself.
@@ -131,10 +138,10 @@
      return Object.freeze({...base,reconciliation:'unverified'});
    const saved=observed.receipts.find(r=>r.speciesId===record.current.speciesId);
    if(!saved||receiptKeys.some(k=>saved[k]!==record.current[k]))
-     return Object.freeze({...base,reconciliation:'receipt-mismatch'});
+     return Object.freeze({...base,reconciliation:view.uncertain!==null?'manual-review-required':'receipt-mismatch'});
    // The pending proposal is intentionally not persisted in v1; a matching
    // previous receipt cannot prove whether a later save or start happened.
-   const uncertain=['waitingSave','waitingStart'].includes(record.phase);
+   const uncertain=view.uncertain!==null;
    return Object.freeze({...base,reconciliation:uncertain?'manual-review-required':'receipt-matched',
      sessionChanged:observed.sessionId!==record.binding.sessionId});
  }
