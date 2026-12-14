@@ -12,17 +12,26 @@ const max=4194304, RETENTION=86400000;
 const check=(ok,code)=>{if(!ok)throw Object.assign(Error(code),{code});};
 const pack=x=>{const s=JSON.stringify(x);check(typeof s==='string'&&s.length<=max&&new TextEncoder().encode(s).length<=max,'SIZE');return s;};
 const parse=s=>{check(typeof s==='string'&&s.length<=max&&new TextEncoder().encode(s).length<=max,'SIZE');return JSON.parse(s);};
+// A browser pairing authorizes a LOCAL connection, not a server account.
+// Re-read the opaque GM record every time; a deleted/replaced pair fails closed.
+function trust(g,gm,binding,t){
+ if(g?.sameAccount===true&&g.trustMode===undefined&&g.pairId===undefined)return 'legacy-local';
+ if(!(g?.sameAccount===false&&g.trustMode==='user-confirmed-browser'&&g.environmentId==='authorized-local'&&uuid(g.pairId)))return null;
+ const r=gm.get('af.hub.browser-pair.v1',null);
+ return exact(r,['version','mode','pairId','deviceId','approvedAt'])&&r.version===1&&r.mode===g.trustMode&&r.pairId===g.pairId&&r.deviceId===binding.deviceId&&nat(r.approvedAt)&&r.approvedAt<=t?'browser:'+r.pairId:null;
+}
 function create({role,binding,gm,readGrant,execute,now=Date.now}={}){
  check(['hub','af'].includes(role)&&exact(binding,fields)&&fields.every(k=>uuid(binding[k]))&&typeof readGrant==='function'&&typeof gm?.get==='function'&&typeof gm?.set==='function'&&typeof now==='function'&&(role!=='af'||typeof execute==='function'),'CONFIG');
  binding=Object.freeze({...binding});
  const prefix='af.hub.cycle.mailbox.v1.'+binding.cycleId+'.',key=k=>prefix+k;
- let seq=0,pending=null,closed=false,reason=null,busy=false,clock=0;
+ let seq=0,pending=null,closed=false,reason=null,busy=false,clock=0,trustKey=null;
  const stop=code=>{closed=true;reason=code;pending=null;return null;};
  function auth(){
    const t=now(),g=readGrant();check(nat(t)&&t>=clock,'CLOCK');clock=t;
    check(read('retired')===null,'RETIRED');
    check(read('cancelled')===null,'CANCELLED');
-   check(g?.sameAccount===true&&g.afConsent===true&&g.hubConsent===true&&g.singleOwner===true&&fields.every(k=>g[k]===binding[k])&&nat(g.until)&&g.until>t&&g.until<=t+25000,'GRANT');
+   const k=trust(g,gm,binding,t);check(k&&(!trustKey||k===trustKey),'GRANT');trustKey=k;
+   check(g?.afConsent===true&&g.hubConsent===true&&g.singleOwner===true&&fields.every(k=>g[k]===binding[k])&&nat(g.until)&&g.until>t&&g.until<=t+25000,'GRANT');
    return t;
  }
  function read(k){const s=gm.get(key(k),null);return s==null?null:s;}
@@ -107,5 +116,5 @@ function retire({binding,gm,confirmed=false,now=Date.now}={}){
  for(let i=0;i<keys.length;i++){check(get(keys[i])===seen[i],'CHANGED');if(seen[i]!==null){gm.del(p+keys[i]);check(get(keys[i])===null,'DELETE_UNCERTAIN');}}
  return true;
 }
-return Object.freeze({create,retire});
+return Object.freeze({create,retire,trust});
 });

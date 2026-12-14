@@ -13,7 +13,7 @@ function create({binding,gm,readGrant,receipt,goalKeys,maxJobs,deadline,validate
   if(closed||busy)return null;busy=true;
   try{
    const t=now(),g=readGrant();if(!Number.isSafeInteger(t)||t<clock||t>=deadline)return stop('EXPIRED');clock=t;
-   if(!g||g.sameAccount!==true||g.hubConsent!==true||g.afConsent!==true||g.singleOwner!==true||!Object.keys(binding).every(k=>g[k]===binding[k])||!Number.isSafeInteger(g.until)||g.until<=t||g.until>t+25000)return stop('GRANT');
+   if(!g||!mail.trust(g,gm,binding,t)||g.hubConsent!==true||g.afConsent!==true||g.singleOwner!==true||!Object.keys(binding).every(k=>g[k]===binding[k])||!Number.isSafeInteger(g.until)||g.until<=t||g.until>t+25000)return stop('GRANT');
    if(!endpoint.checkLive())return stop(endpoint.status().reason??'TRANSPORT');
    const o=observer.read();live=o?.live??null;
    if(pending){

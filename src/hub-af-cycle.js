@@ -23,16 +23,18 @@
    let phase='monitoring',reason=null,seq=0,command=null,until=null,pending=null,completed=[],visited=new Set([receipt.speciesId]),observationIds=new Set([receipt.observationId]),proposalIds=new Set([receipt.proposalId]),lastClock=started;
    const setPhase=(value)=>{phase=value;};
    function halt(code,finished=false){if(!closed(phase)){reason=code;phase=finished?'finished':'halted';command=null;pending=null;until=null;}return null;}
+   let trustKey=null;
    function authorized(){
      const t=now();check(nat(t)&&t>=lastClock&&t<deadline,'EXPIRED');lastClock=t;
      const live=readLive();
-     check(live?.environmentId==='authorized-local'&&live.sameAccount===true&&live.hubConsent===true&&live.afConsent===true&&
+     check(live?.environmentId==='authorized-local'&&(live.sameAccount===true&&live.trustMode===undefined&&live.pairId===undefined||live.sameAccount===false&&live.trustMode==='user-confirmed-browser'&&uuid(live.pairId))&&live.hubConsent===true&&live.afConsent===true&&
        bindingKeys.every(k=>live[k]===binding[k])&&nat(live.until)&&live.until>t&&live.until<=t+25000,'DISCONNECTED');
+     const k=live.sameAccount?'legacy-local':'browser:'+live.pairId;check(!trustKey||k===trustKey,'DISCONNECTED');trustKey=k;
      check(live.queuePriority===true&&live.autoRestart===true&&live.manualFocus===false&&live.editing===false,'MANUAL_CONTROL');
      check(idList(live.queued,50)&&typeof live.queueRevision==='string'&&live.queueRevision.length>0&&live.queueRevision.length<=256,'QUEUE');
      return {live,t};
    }
-   const lease=r=>{const {live}=authorized();return {...r,...binding,consent:true,sameAccount:true,localConsent:true,until:live.until};};
+   const lease=r=>{const {live}=authorized();return {...r,...binding,consent:true,sameAccount:live.sameAccount,localConsent:true,...(live.trustMode?{trustMode:live.trustMode,pairId:live.pairId,environmentId:live.environmentId}:{}),until:live.until};};
    const registration=r=>({...r,deviceId:binding.deviceId,sessionId:binding.sessionId,receiverId:binding.receiverId,state:'saved',goalKeys:[...goalKeys],feedbackVersion:2});
    let rx=feedback.channel(registration(current),()=>lease(current),now);
    const initial=authorized();check(initial.live.queued.includes(current.speciesId),'QUEUE');

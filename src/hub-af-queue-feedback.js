@@ -65,7 +65,7 @@
       const t = now();
       check(natural(t) && t >= since, 'CLOCK');
       const lease = live();
-      check(lease?.consent === true && lease.sameAccount === true &&
+      check(lease?.consent === true && (lease.sameAccount === true && lease.trustMode===undefined && lease.pairId===undefined || version===2 && lease.sameAccount===false && lease.trustMode==='user-confirmed-browser' && lease.environmentId==='authorized-local' && lease.localConsent===true && uuid(lease.pairId)) &&
         fields.every(k => lease[k] === ids[k]) && natural(lease.until) &&
         lease.until > t && lease.until <= t + 25000, 'DISCONNECTED');
       if (local) check(lease.localConsent === true, 'LOCAL_CONSENT');
