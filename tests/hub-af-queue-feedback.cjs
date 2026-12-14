@@ -99,23 +99,35 @@ if (process.env.AF_FEEDBACK_SOURCE) test('AF #88 실제 목표 판정과 통계 
   const d={candyCount:40,passiveAttr:0,abilityAttr:1};
   const sc={gameData:{starterData:{1:d},dexData:{1:{caughtAttr:1}}},speciesDataRegistry:{getStarterCost:()=>1}};
   const job={speciesId:1,goals:{candy:null,passive:true,hidden:true,natures:[],costReduction:0}};
-  const {tx,rx,advance}=setup();
+  const {tx,rx,advance,saved}=setup();
+  const {sender}=require('../src/hub-af-feedback-bridge.js');
+  const {proposalId,observationId,speciesId,savedAt}=saved;
+  job.hubReceipt={proposalId,observationId,speciesId,savedAt};
+  let t=savedAt;
+  const data=new Map();
+  const gm={get:k=>data.get(k),set:(k,v)=>data.set(k,v),remove:k=>data.delete(k)};
+  const transport=sender({registration:saved,gm,now:()=>t,
+    live:()=>({...saved,consent:true,sameAccount:true,until:t+20000})});
   const rows=[];
   for(let i=1;i<=3;i++){
-    advance(5000);
+    advance(5000);t+=5000;
     if(i===3)d.abilityAttr=5;
     const status=api.afQueueCheck(sc,job);
     api.afQueueStatsObserve(rows,[{key:api.afQueueStatsKey(job),name:'mock',active:true,
-      candy:status.candy,complete:status.complete}],i*5000);
+      candy:status.candy,complete:status.complete}],t);
     const r=rows[0];
-    const reply=rx.receive(tx.encode(i,r.elapsedMs,r.active,status));
+    assert.equal(transport.observe(job,rows,api.afQueueStatsKey,status),true);
+    const raw=[...data.values()][0];
+    assert.equal(raw,tx.encode(i,r.elapsedMs,r.active,status));
+    assert.doesNotMatch(raw,/mock|starterData|trainerId/);
+    const reply=rx.receive(raw);
     assert.equal(reply.state,i===3?'completed':'active');
     assert.equal(reply.elapsedMs,(i-1)*5000);
     assert.equal(reply.goals.hidden,i===3);
     assert.equal(reply.goals.passive,true);
     assert.equal(d.passiveAttr,0);
   }
-  assert.equal(api.afQueueStatsRead({schema:1,rows})[0].completedAt,15000);
+  assert.equal(api.afQueueStatsRead({schema:1,rows})[0].completedAt,savedAt+15000);
 });
 
 test('직접 저장 응답을 발신 원본과 대조하고 새 계정 확인 필수',()=>{
