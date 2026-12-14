@@ -9,6 +9,7 @@ function mount({doc,win,api,enabled,session,createController,download}){
  const editor=$('afSettingsEditor'),file=$('afSettingsFile'),consent=$('afSettingsConsent');
  function refresh(){
   let valid=false;try{api.decodeLocal(editor.value);valid=true}catch{}
+  editor.disabled=busy;file.disabled=busy;consent.disabled=busy;
   $('afSettingsExport').disabled=!valid||busy;
   $('afSettingsRead').disabled=!enabled||!session()||busy;
   $('afSettingsSave').disabled=!enabled||!session()||!observed||!valid||!consent.checked||busy;
@@ -18,9 +19,9 @@ function mount({doc,win,api,enabled,session,createController,download}){
  function show(raw){const values=api.decodeLocal(raw);editor.value=JSON.stringify({schema:1,values},null,2);preview();return values;}
  function preview(){consent.checked=false;try{const v=api.decodeLocal(editor.value);$('afSettingsPreview').textContent=Object.entries(v).map(([k,x])=>labels[k]+': '+String(x)).join('\n');}catch{$('afSettingsPreview').textContent='유효한 설정 JSON 필요';}refresh();}
  editor.addEventListener('input',preview);consent.onchange=refresh;
- file.onchange=async e=>{if(!e.isTrusted)return;const n=++epoch;busy=false;consent.checked=false;editor.value='';preview();
+ file.onchange=async e=>{if(!e.isTrusted||busy)return;const n=++epoch;busy=true;consent.checked=false;editor.value='';preview();
   try{const f=file.files?.[0];if(!f||file.files.length!==1||f.size<1||f.size>8192)throw Error('SIZE');const raw=await f.text();if(n!==epoch)return;show(raw);note('설정 파일 확인 완료 · 서버에 저장하지 않았습니다.');}
-  catch{if(n===epoch){editor.value='';preview();note('파일 확인 실패 · 서버 설정 변경 없음');}}finally{if(n===epoch)file.value='';}};
+  catch{if(n===epoch){editor.value='';preview();note('파일 확인 실패 · 서버 설정 변경 없음');}}finally{if(n===epoch){file.value='';busy=false;refresh();}}};
  $('afSettingsExport').onclick=e=>{if(!e.isTrusted||busy)return;try{const values=api.decodeLocal(editor.value);download(JSON.stringify({schema:1,values},null,2),'pokerogue-af-settings-v1.json');note('AF 설정 JSON 내보내기');}catch{note('유효한 설정 파일 필요');}};
  async function operation(e,save){
   if(!e.isTrusted||!enabled||!session()||busy||(save&&(!observed||!consent.checked)))return;
