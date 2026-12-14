@@ -4,8 +4,8 @@
 'use strict';
 function create({binding,gm,readGrant,receipt,goalKeys,maxJobs,deadline,validate,catalog,idFactory,now=Date.now,saveCheckpoint=()=>{},onStatus=()=>{}}){
  const cfg={binding,gm,readGrant,now,role:'hub'},endpoint=mail.create(cfg),observer=observation.create(cfg);
- let core=null,live=null,pending=null,buffer=null,lastProgress=null,lastCheckpoint=null,closed=false,reason=null,busy=false,phase='connecting',clock=-1,next=null;
- const status=()=>Object.freeze({phase:closed?'stopped':phase,reason,cycle:core?.status()??null,next});
+ let core=null,live=null,pending=null,buffer=null,lastProgress=null,lastCheckpoint=null,lastPacket=null,closed=false,reason=null,busy=false,phase='connecting',clock=-1,next=null;
+ const status=()=>Object.freeze({phase:closed?'stopped':phase,reason,cycle:core?.status()??null,next,progress:lastPacket});
  const report=()=>{try{onStatus(status());}catch{}};
  const stop=code=>{if(closed)return null;closed=true;reason=code;try{core?.stop();persist();}catch{}if(!endpoint.stop())reason='CANCEL_UNCERTAIN';observer.stop();report();return null;};
  function persist(){if(!core)return;const raw=core.checkpoint();if(raw!==lastCheckpoint){saveCheckpoint(raw);lastCheckpoint=raw;}}
@@ -22,7 +22,7 @@ function create({binding,gm,readGrant,receipt,goalKeys,maxJobs,deadline,validate
      if(buffer===null||!o||o.commandSequence!==pending.sequence)return null;
      const kind=pending.kind,result=buffer;pending=null;buffer=null;
      if(kind==='capture'){const row=core.offerSnapshot(result);next=row?.speciesId??null;}
-     if(kind==='send'){core.acknowledgeSaved(result);next=null;lastProgress=null;}
+     if(kind==='send'){core.acknowledgeSaved(result);next=null;lastProgress=null;lastPacket=null;}
      if(kind==='start')core.acknowledgeStart(result);
      persist();
    }
@@ -33,7 +33,7 @@ function create({binding,gm,readGrant,receipt,goalKeys,maxJobs,deadline,validate
      const packet=JSON.parse(o.progress);
      // A delayed packet from the previous job must not advance the new one.
      if(packet.speciesId!==core.status().current)return stop('PROGRESS_BINDING');
-     lastProgress=o.progress;core.receiveProgress(o.progress);persist();
+     lastProgress=o.progress;const accepted=core.receiveProgress(o.progress);if(accepted)lastPacket=Object.freeze({speciesId:accepted.speciesId,state:accepted.state,goals:accepted.goals?Object.freeze({...accepted.goals}):null});persist();
    }
    if(['halted','finished'].includes(core.status().phase)){persist();return stop(core.status().reason);}
    const c=core.takeCommand();
@@ -43,7 +43,55 @@ function create({binding,gm,readGrant,receipt,goalKeys,maxJobs,deadline,validate
    report();return status();
   }catch(e){return stop(e?.code??'DRIVER_ERROR');}finally{busy=false;}
  }
- return Object.freeze({tick,status,stop:()=>stop('USER_STOP')});
+ return Object.freeze({tick,status,stop:(code='USER_STOP')=>stop(code)});
 }
-return Object.freeze({create});
+// UI is deliberately not an authority source. A trusted userscript supplies
+// readReadiness/createDriver; the page-only mount supplies neither.
+function mount({panel,win,readReadiness=()=>null,createDriver=null,readHistory=()=>null,now=Date.now}={}){
+ if(!panel||!win)throw Error('UI_CONFIG');
+ const $=id=>panel.querySelector('#'+id);
+ const consent=$('cycleConsent'),start=$('cycleStart'),stop=$('cycleStop'),jobs=$('cycleJobs'),minutes=$('cycleMinutes'),note=$('cycleStatus'),current=$('cycleCurrent'),next=$('cycleNext'),progress=$('cycleProgress'),history=$('cycleHistory');
+ if([consent,start,stop,jobs,minutes,note,current,next,progress,history].some(x=>!x))throw Error('UI_CONFIG');
+ let active=null,approval=null,timer=null,closed=false,last=null;
+ const label={connecting:'연결 대기',monitoring:'파밍 관측',capture:'도감 수집',send:'예약 저장',start:'실행 확인',waitingSnapshot:'도감 응답 대기',waitingSave:'저장 응답 대기',waitingStart:'실행 응답 대기',finished:'완료',halted:'중지',stopped:'중지'};
+ const reasons={JOB_LIMIT:'설정 횟수 완료',USER_STOP:'사용자 중지',CANCELLED:'상대 연결 종료',CANCEL_UNCERTAIN:'상대 중지 확인 불가 · AF 직접 확인',EXPIRED:'시간 제한',GRANT:'승인 또는 계정 검증 만료',MANUAL_CONTROL:'수동 조작 우선',NO_VERIFIED_CANDIDATE:'다음 대상 없음',TIMEOUT:'응답 만료'};
+ function config(){const maxJobs=Number(jobs.value),m=Number(minutes.value);return Number.isInteger(maxJobs)&&maxJobs>=1&&maxJobs<=10&&Number.isInteger(m)&&m>=1&&m<=60?{maxJobs,minutes:m}:null;}
+ function ready(){try{const r=readReadiness();return r?.verified===true&&typeof r.contextKey==='string'&&r.contextKey.length>0&&r.contextKey.length<=256&&typeof createDriver==='function'?r:null;}catch{return null;}}
+ function report(){
+  const r=ready(),cfg=config(),v=active?.status()??last;
+  if(!active&&(!r||!cfg||approval!==JSON.stringify([r.contextKey,cfg]))) {approval=null;consent.checked=false;}
+  consent.disabled=closed||!!active||!r||!cfg;jobs.disabled=minutes.disabled=closed||!!active;
+  start.disabled=closed||!!active||!r||!cfg||!approval||!consent.checked;stop.disabled=!active;
+  note.textContent=v?(label[v.phase]??'관측 상태')+(v.reason?' · '+(reasons[v.reason]??v.reason):''):r?'계정·연결 확인 · 승인 후 시작':'계정 및 AF 실행 연결 검증 전 · 자동 순환 잠금';
+  current.textContent=v?.cycle?.current?'#'+v.cycle.current:'—';next.textContent=v?.next?'#'+v.next:'—';
+  const goals=v?.progress?.goals;progress.textContent=goals?Object.entries(goals).map(([k,done])=>({ability0:'일반 1',ability1:'일반 2',hidden:'숨특'}[k]??k)+': '+(done?'완료':'미해금')).join(' / '):'—';
+  let view=null;try{view=readHistory();}catch{}
+  history.textContent=view?.historical===true?'이전 순환 #'+view.current+' · 완료 '+view.completed.length+'마리 · 재승인 필요 (자동 재실행 없음)':'이전 순환 기록 없음';
+ }
+ function end(code='USER_STOP'){
+  if(active){try{active.stop(code);}catch{}last=active.status();active=null;}
+  if(timer!==null)win.clearInterval(timer);timer=null;approval=null;consent.checked=false;report();
+ }
+ function tick(){
+  if(!active)return;
+  if(!ready())return end('GRANT');
+  try{active.tick();last=active.status();if(last.phase==='stopped')return end();report();}
+  catch{return end('DRIVER_ERROR');}
+ }
+ function invalidate(){approval=null;consent.checked=false;report();}
+ consent.onchange=e=>{const r=ready(),cfg=config();approval=e.isTrusted&&consent.checked&&r&&cfg?JSON.stringify([r.contextKey,cfg]):null;report();};
+ jobs.onchange=minutes.onchange=invalidate;
+ start.onclick=e=>{
+  if(!e.isTrusted||start.disabled||active||closed)return;
+  const r=ready(),cfg=config();if(!r||!cfg||!consent.checked||approval!==JSON.stringify([r.contextKey,cfg]))return invalidate();
+  approval=null;consent.checked=false;
+  try{active=createDriver({maxJobs:cfg.maxJobs,deadline:now()+cfg.minutes*60000,contextKey:r.contextKey});last=null;if(!active)throw Error('DRIVER');timer=win.setInterval(tick,500);tick();}
+  catch{active=null;last={phase:'stopped',reason:'DRIVER_ERROR'};end();}
+ };
+ stop.onclick=e=>{if(e.isTrusted)end();};
+ const onHide=()=>end();win.addEventListener('pagehide',onHide);
+ report();
+ return Object.freeze({refresh:report,dispose:()=>{closed=true;end();win.removeEventListener('pagehide',onHide);}});
+}
+return Object.freeze({create,mount});
 });
