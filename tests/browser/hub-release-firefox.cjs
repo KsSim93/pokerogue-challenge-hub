@@ -34,6 +34,17 @@ async function run(browser,viewport){
    const d=await download('queueProposalExport'),q=JSON.parse(d.raw);
    assert.equal(d.filename,'hub-af-queue-plan-v2.json');assert.equal(q.version,2);assert.equal(q.snapshotId,first.snapshotId);assert.equal(q.items[0].goal,goal);assert.equal(q.items[0].priceSource,goal==='hidden'?'none':'reference');assert.equal(await el('queueProposalConsent').isChecked(),false);
   }
+  // v3 selection requires independently observed missing slots and new consent.
+  const ability=missing(5,10);ability.starters[0].abilities=[{slot:0,applicable:true,unlocked:false},{slot:1,applicable:true,unlocked:false},{slot:2,applicable:true,unlocked:false}];
+  await importFile(ability);await el('queueProposalVersion').selectOption('3');
+  assert.equal(await el('queueProposalLoad').isDisabled(),true);
+  await check('queueAbility0');await check('queueAbility1');await check('queueAbilityHidden');
+  await click('queueProposalLoad');await el('queueProposalSpecies').selectOption('1');
+  assert.equal(await el('queueProposalSend').isDisabled(),true);await check('queueProposalConsent');
+  const v3=await download('queueProposalExport'),p3=JSON.parse(v3.raw);
+  assert.equal(v3.filename,'hub-af-queue-plan-v3.json');assert.equal(p3.version,3);assert.equal(p3.items[0].normalMask,3);assert.equal(p3.items[0].hidden,true);assert.equal(await el('queueProposalConsent').isChecked(),false);
+  await el('queueAbility1').uncheck();assert.equal(await el('queueProposalExport').isDisabled(),true);
+  await el('queueProposalVersion').selectOption('2');await importFile(first);
   assert.equal(await storage(),null);await check('localDexConsent');await click('localDexSave');const saved=await storage();assert.ok(saved);assert.equal(JSON.parse(saved).payload,JSON.stringify(first));
   await check('historyConsent');await click('historyAdd');const second=missing(2,16);await importFile(second);await check('historyConsent');await click('historyAdd');assert.match(await txt('historyMeta'),/관측 2/);assert.match(await txt('historyMetrics'),/\+6/);assert.equal(await storage(),saved);
   const hist=await download('historyExport');assert.equal(hist.filename,'hub-dex-history.json');assert.ok(JSON.parse(hist.raw));
