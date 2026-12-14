@@ -22,6 +22,33 @@ function decodeRemote(x){
  const at=x.updatedAt.toMillis();check(Number.isFinite(at)&&at>=0,'REMOTE');
  return Object.freeze({revision:x.revision,parentRevision:x.parentRevision,values:values(x.values),updatedAt:at});
 }
+// Sparse comparison: absence is not a false/default value.
+function differences(local,remote){
+ const l=local===null?null:values(local),r=remote===null?null:values(remote);
+ return Object.freeze(Object.keys(fields).filter(k=>Object.hasOwn(l??{},k)||Object.hasOwn(r??{},k)).map(k=>{
+  const a=Object.hasOwn(l??{},k),b=Object.hasOwn(r??{},k);
+  return Object.freeze({key:k,local:a?l[k]:null,remote:b?r[k]:null,state:!a?'remote-only':!b?'local-only':l[k]===r[k]?'same':'different'});
+ }));
+}
+// Pure three-way planner. Caller must independently prove consent, device/account
+// binding, common baseline, CAS and verified local backup. Never writes.
+function reconcile({baseline=null,local=null,remote=null}={}){
+ const l=local===null?null:values(local),r=remote===null?null:values(remote),b=baseline===null?null:values(baseline);
+ const result=(state,upload={},restore={},conflicts=[])=>Object.freeze({state,upload:Object.freeze(upload),restore:Object.freeze(restore),conflicts:Object.freeze(conflicts),authorized:false});
+ if(!l||!r)return result(b?'profile-missing':'bootstrap-required');
+ if(!b)return result(same(l,r)?'aligned':'bootstrap-required');
+ const upload={},restore={},conflicts=[];
+ for(const k of Object.keys(fields)){
+  const a=Object.hasOwn(l,k),c=Object.hasOwn(r,k),prior=Object.hasOwn(b,k);
+  if(prior&&(!a||!c)){conflicts.push(k);continue;}
+  if(a===c&&(!a||l[k]===r[k]))continue;
+  const lc=a!==prior||(a&&l[k]!==b[k]),rc=c!==prior||(c&&r[k]!==b[k]);
+  if(lc&&rc){conflicts.push(k);continue;}
+  if(lc&&a)upload[k]=l[k];else if(rc&&c)restore[k]=r[k];else conflicts.push(k);
+ }
+ if(conflicts.length)return result('conflict',{}, {},conflicts);
+ return result(Object.keys(upload).length||Object.keys(restore).length?'ready':'aligned',upload,restore);
+}
 function create({db,auth,sdk,idFactory=()=>crypto.randomUUID()}={}){
  check(db&&auth&&['doc','getDocFromServer','runTransaction','serverTimestamp'].every(k=>typeof sdk?.[k]==='function')&&typeof idFactory==='function','CONFIG');
  let busy=false;
@@ -58,5 +85,5 @@ function create({db,auth,sdk,idFactory=()=>crypto.randomUUID()}={}){
  }
  return Object.freeze({read,save});
 }
-return Object.freeze({create,decodeLocal,decodeRemote,values});
+return Object.freeze({create,decodeLocal,decodeRemote,values,differences,reconcile});
 });

@@ -11,3 +11,19 @@ test('no silent upload and no offline fallback',async()=>{
  await assert.rejects(c.save({expectedRevision:null,selected:{},confirmed:true}),/VALUES/);
  await assert.rejects(c.read(),/offline/);assert.equal(calls,0);
 });
+
+test('sparse settings diff and first connection never manufacture defaults or authorize writes',()=>{
+ assert.deepEqual(cloud.differences({heal:false},{revive:true}),[{key:'heal',local:false,remote:null,state:'local-only'},{key:'revive',local:null,remote:true,state:'remote-only'}]);
+ for(const x of [{local:{heal:false},remote:null},{local:null,remote:{heal:false}},{local:{heal:false},remote:{heal:true}}]){const p=cloud.reconcile(x);assert.equal(p.state,'bootstrap-required');assert.deepEqual(p.upload,{});assert.deepEqual(p.restore,{});assert.equal(p.authorized,false);}
+ assert.equal(cloud.reconcile({local:{heal:false},remote:{heal:false}}).state,'aligned');
+});
+test('known common baseline: non-overlapping edits produce sparse plan only',()=>{
+ const p=cloud.reconcile({baseline:{heal:true,revive:true},local:{heal:false,revive:true,interval:1200},remote:{heal:true,revive:false,natureMode:'off'}});
+ assert.equal(p.state,'ready');assert.deepEqual(p.upload,{interval:1200,heal:false});assert.deepEqual(p.restore,{revive:false,natureMode:'off'});assert.equal(p.authorized,false);
+ assert.equal(cloud.reconcile({baseline:{heal:true},local:{heal:false},remote:{heal:false}}).state,'aligned');
+});
+test('overlapping change, deleted field, missing profile, or unknown setting fail closed',()=>{
+ for(const p of [cloud.reconcile({baseline:{interval:1000,heal:true},local:{interval:1200,heal:false},remote:{interval:1600,heal:true}}),cloud.reconcile({baseline:{heal:true,revive:true},local:{heal:false},remote:{heal:true,revive:true}})]){assert.equal(p.state,'conflict');assert.deepEqual(p.upload,{});assert.deepEqual(p.restore,{});}
+ assert.equal(cloud.reconcile({baseline:{heal:true},local:{heal:true},remote:null}).state,'profile-missing');
+ assert.throws(()=>cloud.reconcile({local:{running:true},remote:{heal:false}}),/VALUES/);
+});
