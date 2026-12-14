@@ -30,6 +30,15 @@ jobs:
             node "$test"
             echo "::endgroup::"
           done
+      - name: 고정 AF 0.9.3.23 실제 소스와 진행 회신 교차 검증
+        shell: bash
+        run: |
+          git init "$RUNNER_TEMP/af-cross"
+          git -C "$RUNNER_TEMP/af-cross" remote add origin https://github.com/KsSim93/ks-AF.git
+          git -C "$RUNNER_TEMP/af-cross" fetch --depth=1 origin 2596f7e143a7efac71440c3159d998efed5fdb08
+          git -C "$RUNNER_TEMP/af-cross" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/af-cross" rev-parse HEAD)" = "2596f7e143a7efac71440c3159d998efed5fdb08"
+          AF_FEEDBACK_SOURCE="$RUNNER_TEMP/af-cross/src/pokerogue-auto-farmer.js" node tests/hub-af-queue-feedback.cjs
   rules:
     runs-on: ubuntu-latest
     timeout-minutes: 15
