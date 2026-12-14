@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/records/main {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['payload','updatedAt'])
+        && request.resource.data.keys().hasAll(['payload','updatedAt'])
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 500000
+        && request.resource.data.updatedAt == request.time;
+    }
+    // Candidate only; never publish without emulator verification and explicit approval.
+    match /users/{uid}/personalDex/draft2 {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function valid() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['format','version','catalogRevision','revision','payload','updatedAt'])
+          && d.keys().hasAll(['format','version','catalogRevision','revision','payload','updatedAt'])
+          && d.format == 'pokerogue.hub.cloud-dex'
+          && d.version is int && d.version == 1
+          && d.catalogRevision is string && d.catalogRevision.matches('[a-f0-9]{40}')
+          && d.revision is string && d.revision.matches('[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
+          && d.payload is string && d.payload.toUtf8().size() > 0 && d.payload.toUtf8().size() <= 700000
+          && d.updatedAt == request.time;
+      }
+      allow get: if owner();
+      allow create: if owner() && valid();
+      allow update: if owner() && valid() && request.resource.data.revision != resource.data.revision;
+      allow delete: if owner();
+    }
+  }
+}
