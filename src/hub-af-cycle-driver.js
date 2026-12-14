@@ -7,7 +7,7 @@ function create({binding,gm,readGrant,receipt,goalKeys,maxJobs,deadline,validate
  let core=null,live=null,pending=null,buffer=null,lastProgress=null,lastCheckpoint=null,lastPacket=null,closed=false,reason=null,busy=false,phase='connecting',clock=-1,next=null;
  const status=()=>Object.freeze({phase:closed?'stopped':phase,reason,cycle:core?.status()??null,next,progress:lastPacket});
  const report=()=>{try{onStatus(status());}catch{}};
- const stop=code=>{if(closed)return null;closed=true;reason=code;try{core?.stop();persist();}catch{}if(!endpoint.stop())reason='CANCEL_UNCERTAIN';observer.stop();report();return null;};
+ const stop=code=>{if(closed)return null;closed=true;reason=code;try{const uncertain=['waitingSave','waitingStart'].includes(core?.status().phase);if(uncertain)persist();core?.stop();if(!uncertain)persist();}catch{}if(!endpoint.stop())reason='CANCEL_UNCERTAIN';observer.stop();report();return null;};
  function persist(){if(!core)return;const raw=core.checkpoint();if(raw!==lastCheckpoint){saveCheckpoint(raw);lastCheckpoint=raw;}}
  function tick(){
   if(closed||busy)return null;busy=true;
