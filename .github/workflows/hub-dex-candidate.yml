@@ -51,3 +51,19 @@ jobs:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
           CI: 'true'
         run: npx --no-install firebase emulators:exec --only firestore --project demo-pokerogue-hub-cloud-dex --config firebase.dex-emulator.json "node tests/hub-af-cloud-rules-emulator.cjs"
+  firefox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated Firefox test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hub-browser" --no-save --ignore-scripts playwright@1.58.2
+          node "$RUNNER_TEMP/hub-browser/node_modules/playwright/cli.js" install --with-deps firefox
+      - name: Actual Firefox integration on unmodified release candidate
+        run: NODE_PATH="$RUNNER_TEMP/hub-browser/node_modules" timeout 120s node tests/browser/hub-release-firefox.cjs
