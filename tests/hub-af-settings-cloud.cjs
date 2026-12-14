@@ -27,3 +27,46 @@ test('overlapping change, deleted field, missing profile, or unknown setting fai
  assert.equal(cloud.reconcile({baseline:{heal:true},local:{heal:true},remote:null}).state,'profile-missing');
  assert.throws(()=>cloud.reconcile({local:{running:true},remote:{heal:false}}),/VALUES/);
 });
+
+function baselineFixture(){
+ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ let t=10000,context={verified:true,projectId:'hub-demo',uid:'alice',deviceId:id(1),sessionId:id(2),epoch:1};
+ const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)},readContext=()=>context;
+ const store=cloud.baselineStore({storage,readContext,now:()=>t});
+ return {id,m,storage,store,readContext,change:p=>{context={...context,...p};},advance:n=>{t+=n;}};
+}
+test('baseline requires explicit verified equal sparse settings and never grants writes',()=>{
+ const f=baselineFixture(),o=f.store.read(),remote={revision:f.id(3),values:{heal:false,interval:1200}};
+ assert.equal(o.baseline,null);
+ assert.throws(()=>f.store.remember({observation:o,local:remote.values,remote}),/BASELINE_CONFIRM/);
+ assert.throws(()=>f.store.remember({observation:o,local:{heal:false},remote,confirmed:true}),/BASELINE_NOT_ALIGNED/);
+ const saved=f.store.remember({observation:o,local:{interval:1200,heal:false},remote,confirmed:true});
+ assert.equal(saved.revision,remote.revision);assert.deepEqual(saved.values,remote.values);
+ const plan=f.store.plan({observation:f.store.read(),local:{heal:true,interval:1200},remote:{revision:f.id(4),values:{heal:false,interval:1500}}});
+ assert.equal(plan.authorized,false);assert.equal(plan.baselineRevision,remote.revision);assert.deepEqual(plan.plan.upload,{heal:true});assert.deepEqual(plan.plan.restore,{interval:1500});
+ assert.throws(()=>f.store.remember({observation:o,local:remote.values,remote,confirmed:true}),/BASELINE_CONFLICT/);
+});
+test('baseline is scoped to project account device; new session can read history but cannot reuse old observation',()=>{
+ const f=baselineFixture(),remote={revision:f.id(3),values:{heal:false}};
+ const original=f.store.read();f.store.remember({observation:original,local:remote.values,remote,confirmed:true});
+ const old=f.store.read();
+ for(const change of [{uid:'bob'},{uid:'alice',deviceId:f.id(9)},{deviceId:f.id(1),projectId:'other'}]){
+  f.change(change);assert.equal(f.store.read().baseline,null);
+ }
+ f.change({projectId:'hub-demo',sessionId:f.id(8),epoch:2});assert.equal(f.store.read().baseline.revision,remote.revision);
+ assert.throws(()=>f.store.plan({observation:old,local:remote.values,remote}),/BASELINE_CONFLICT/);
+ f.change({verified:false});assert.throws(()=>f.store.read(),/BASELINE_CONTEXT/);
+});
+test('baseline conflicts and write uncertainty preserve fail-closed behavior',()=>{
+ const f=baselineFixture(),remote={revision:f.id(3),values:{heal:false,interval:1200}};
+ f.store.remember({observation:f.store.read(),local:remote.values,remote,confirmed:true});
+ const old=f.store.read();
+ assert.throws(()=>f.store.remember({observation:old,local:{heal:true},remote:{revision:remote.revision,values:{heal:true}},confirmed:true}),/BASELINE_REVISION/);
+ assert.throws(()=>f.store.plan({observation:old,local:{heal:true},remote:{revision:remote.revision,values:{heal:true}}}),/BASELINE_REVISION/);
+ const plan=f.store.plan({observation:old,local:{heal:false,interval:1300},remote:{revision:f.id(4),values:{heal:true,interval:1400}}});
+ assert.equal(plan.plan.state,'conflict');assert.deepEqual(plan.plan.upload,{});assert.deepEqual(plan.plan.restore,{});
+ const broken=cloud.baselineStore({storage:{getItem:f.storage.getItem,setItem:()=>{}},readContext:f.readContext,now:()=>10000});
+ assert.throws(()=>broken.remember({observation:broken.read(),local:{heal:true},remote:{revision:f.id(4),values:{heal:true}},confirmed:true}),/BASELINE_WRITE_UNCERTAIN/);
+ for(const k of f.m.keys())f.m.set(k,'{"schema":1}');
+ assert.throws(()=>f.store.read(),/BASELINE/);
+});
