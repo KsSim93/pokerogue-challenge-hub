@@ -18,6 +18,25 @@
     if (!ok) throw Object.assign(new Error(code), {code});
   }
 
+  // pending comes from the original send, never from the incoming GM message.
+  function fromSaved(reply, pending, live, now = Date.now) {
+    const t = now();
+    check(exact(reply,['id','receiver','until','state','receipt']) &&
+      reply.state === 'saved' && object(pending) && reply.id === pending.proposalId &&
+      reply.receiver === pending.receiverId && reply.until === pending.until &&
+      natural(t) && natural(pending.until) && pending.until > t && pending.until-t <= 300000, 'ACK');
+    const r = reply.receipt;
+    check(exact(r,['proposalId','observationId','speciesId','savedAt']) &&
+      r.proposalId === reply.id && r.speciesId === pending.speciesId &&
+      r.observationId !== r.proposalId && natural(r.savedAt) &&
+      r.savedAt >= pending.until-300000 && r.savedAt <= t, 'RECEIPT');
+    const registration = {...r,state:'saved',sessionId:pending.sessionId,
+      deviceId:pending.deviceId,receiverId:pending.receiverId,goalKeys:pending.goalKeys};
+    const result = channel(registration,live,now);
+    result.summary(); // Require fresh, independently verified agreement even at initial bind.
+    return result;
+  }
+
   // One channel per confirmed save. Never recover a job by species alone.
   function channel(registration, live, now = Date.now) {
     check(object(registration) && registration.state === 'saved' &&
@@ -36,22 +55,23 @@
       required.every(k => goals.includes(k) && k !== 'budget') &&
       new Set(required).size === required.length, 'GOALS');
     const keys = [...required];
-    let last = null;
-    function authorized() {
+    let last = null, restored = false;
+    function authorized(local = false) {
       const t = now();
       check(natural(t) && t >= since, 'CLOCK');
       const lease = live();
       check(lease?.consent === true && lease.sameAccount === true &&
         fields.every(k => lease[k] === ids[k]) && natural(lease.until) &&
         lease.until > t && lease.until <= t + 25000, 'DISCONNECTED');
+      if (local) check(lease.localConsent === true, 'LOCAL_CONSENT');
       return t;
     }
-    function validate(p, t) {
+    function validate(p, t, restoring = false) {
       check(exact(p,['format','version',...fields,'sequence','at','state','reason','elapsedMs','candy','need','goals']) &&
         p.format === format && p.version === 1, 'HEADER');
       check(fields.every(k => p[k] === ids[k]), 'BINDING');
       check(natural(p.sequence) && p.sequence > 0 && natural(p.at) &&
-        p.at >= since && p.at <= t && t - p.at < 300000, 'STALE');
+        p.at >= since && p.at <= t && t - p.at < (restoring ? 86400000 : 300000), 'STALE');
       check(natural(p.elapsedMs) && [p.candy,p.need].every(v => v === null || natural(v)), 'VALUE');
       check(['active','paused','completed','failed'].includes(p.state), 'STATE');
       if (p.state === 'failed') {
@@ -89,32 +109,47 @@
       } else check(status === null, 'FAILURE');
       return JSON.stringify(validate(p,at));
     }
-    function receive(raw) {
-      const t = authorized();
+    function decode(raw,t,restoring) {
       check(typeof raw === 'string' && raw.length <= 2048 && new TextEncoder().encode(raw).length <= 2048, 'SIZE');
       let parsed;
       try { parsed = JSON.parse(raw); } catch { check(false,'JSON'); }
-      const p = validate(parsed,t);
+      return validate(parsed,t,restoring);
+    }
+    function receive(raw) {
+      const p = decode(raw,authorized(),false);
       if (last) {
         check(!['completed','failed'].includes(last.state), 'CLOSED');
         check(p.sequence > last.sequence && p.at >= last.at && p.elapsedMs >= last.elapsedMs, 'REPLAY');
       }
-      last = p;
+      last = p; restored = false;
       return p;
     }
+    // The adapter decides where to keep this optional, read-only display cache.
+    // It contains no consent or authorization, and never triggers another job.
+    function checkpoint() {
+      authorized(true);
+      return last ? JSON.stringify(last) : null;
+    }
+    function restore(raw) {
+      const t = authorized(true);
+      check(!last, 'INITIALIZED');
+      last = decode(raw,t,true); restored = true;
+      return last;
+    }
     function summary() {
-      const t = authorized();
+      const t = authorized(restored);
       if (!last) return '예약 관측 대기';
-      if (last.state === 'failed') return '예약 실패 · ' + ({
+      const prefix = restored ? "저장된 기록 · " : "";
+      if (last.state === 'failed') return prefix + '예약 실패 · ' + ({
         JOB_REMOVED:'예약 삭제', GOALS_CHANGED:'목표 변경', RUN_FAILED:'런 실패'
       })[last.reason];
       if (last.state !== 'completed' && t-last.at >= 300000) return '새 관측 대기';
       const label = {active:'진행 중',paused:'일시정지',completed:'예약 목표 완료'}[last.state];
       const rows = Object.values(last.goals);
       const balance = last.need > 0 ? ' · 사탕 ' + (last.candy ?? '?') + '/' + last.need : '';
-      return label + ' · 충족 조건 ' + rows.filter(Boolean).length + '/' + rows.length + balance;
+      return prefix + label + ' · 충족 조건 ' + rows.filter(Boolean).length + '/' + rows.length + balance;
     }
-    return Object.freeze({encode,receive,summary});
+    return Object.freeze({encode,receive,summary,checkpoint,restore});
   }
-  return Object.freeze({channel});
+  return Object.freeze({channel,fromSaved});
 });

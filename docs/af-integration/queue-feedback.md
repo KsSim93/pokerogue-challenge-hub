@@ -4,14 +4,14 @@ HUB #28의 수동 파일은 여러 관측 이력을 담는다. 이 모듈은 AF 
 
 ## 연결 조건
 
-- 저장이 성공한 뒤 신뢰할 수 있는 어댑터가 예약 실행별 observationId를 새로 발급하고 proposalId, speciesId, sessionId, deviceId, receiverId, savedAt, goalKeys, state='saved'를 고정한다. 목표 목록에는 병합된 기존 목표까지 포함한다. 같은 종을 다시 등록하면 새 관측으로 처리한다.
+- AF가 직접 등록 시 observationId를 발급한다. fromSaved(reply, pending, live)는 저장 응답을 독립적으로 보관한 발신 정보와 대조하고 proposalId, speciesId, sessionId, deviceId, receiverId, savedAt, goalKeys, state='saved'를 고정한다. 목표 목록에는 병합된 기존 목표까지 포함한다. 같은 종을 다시 등록하면 새 관측으로 처리한다.
 - 양쪽에서 channel(registration, live)을 생성한다. live는 매번 현재 연결에서 동일한 식별자와 until, consent, sameAccount를 읽는다. until은 도감 수신 연결의 만료 시각이다. 최초 제안의 5분 유효기간을 연장하지 않는다.
 - sameAccount는 신뢰할 수 있는 별도 계정 확인 결과가 필요하다. 도감의 unverified 표시, 같은 브라우저, 수신 데이터 자체로 인증할 수 없다. 확인이 불가능하면 연결하지 않는다. 현재 #88의 saved 응답만으로는 이 조건을 충족하지 않는다.
-- 송신 측은 관측마다 증가하는 sequence와 누적 활동 시간, active, afQueueCheck 결과를 encode에 전달한다. null이면 보내지 않는다. 수신 측은 receive로 검증한 뒤 summary를 textContent에 표시한다. 연결이 끊기면 화면을 비우고 채널을 폐기한다. 새로고침 후 자동 복구는 미지원이다.
+- 송신 측은 관측마다 증가하는 sequence와 누적 활동 시간, active, afQueueCheck 결과를 encode에 전달한다. null이면 보내지 않는다. 수신 측은 receive로 검증한 뒤 summary를 textContent에 표시한다. 연결이 끊기면 화면을 비우고 채널을 폐기한다. 다시 연결할 때 이전 승인 상태를 재사용하지 않는다.
 
 ## 판정 기준
 
-AF 58e20b1은 통상 5초 간격으로 관측한다. 15초를 넘긴 공백은 누적하지 않는다. 기존 통계 키에는 목표가 들어 있으며 영구 관측 ID가 없다. 이 키와 이름, 계정 정보는 전달하지 않는다. 시작부터 완료된 목표는 통계 행이 없을 수 있어 임의로 시간을 생성하지 않는다.
+AF 073d77b은 통상 5초 간격으로 관측한다. 15초를 넘긴 공백은 누적하지 않는다. 직접 등록한 예약은 통계 키에 관측 ID를 포함한다. 수동 등록과 이전 버전의 통계 키는 유지한다. 이 키와 이름, 계정 정보는 전달하지 않는다. 시작부터 완료된 목표는 통계 행이 없을 수 있어 임의로 시간을 생성하지 않는다.
 
 진행 상태는 active, paused, completed, failed 중 하나다. 충족 조건 수는 사탕 비율이나 완료 예상 시간이 아니다. 패시브와 할인 비용이 동시에 필요하면 합산 조건도 확인한다. 알기술은 완료와 별개다. 예약 완료가 실제 해금을 의미하지 않는다.
 
@@ -19,4 +19,11 @@ AF 58e20b1은 통상 5초 간격으로 관측한다. 15초를 넘긴 공백은 �
 
 ## 재현
 
-기본 검사는 node --test tests/hub-af-queue-feedback.cjs 로 실행한다. AF_FEEDBACK_SOURCE 환경 변수에 AF 58e20b1의 src/pokerogue-auto-farmer.js 경로를 지정하면 파일 해시 확인 후 합성 데이터로 실제 판정·관측 함수까지 검사한다.
+기본 검사는 node --test tests/hub-af-queue-feedback.cjs 로 실행한다. AF_FEEDBACK_SOURCE 환경 변수에 AF 073d77b의 src/pokerogue-auto-farmer.js 경로를 지정하면 파일 해시 확인 후 합성 데이터로 실제 판정·관측 함수까지 검사한다.
+
+
+## 동일 세션의 표시 기록 복원
+
+- 별도 localConsent가 있는 경우에만 checkpoint()로 마지막 회신을 직렬화한다. 저장 위치와 철회 시 삭제는 호출부가 담당한다. 이 모듈 자체는 저장소를 읽거나 쓰지 않는다.
+- 초기화한 채널에서 같은 계정·기기·세션·수신자·제안·관측·종과 유효한 연결을 확인한 뒤 restore(raw)를 한 번 호출한다. 새 탭이나 세션 교체 시 이전 기록을 자동 승계하지 않는다. 이미 받은 최신 회신이 있으면 복원을 거부한다.
+- 24시간 이상 지난 기록을 거부한다. 복원 기록에는 출처를 표시하며, 5분 이상 지난 비종료 기록은 새 관측 대기로 표시한다. 로컬 기록은 인증 근거가 될 수 없으며 다음 예약의 등록·실행 조건으로 사용하지 않는다.

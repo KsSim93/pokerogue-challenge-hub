@@ -82,7 +82,7 @@ test('필드 주입, 일부 목표만 완료, 모순된 수량, 비정상 본문
 if (process.env.AF_FEEDBACK_SOURCE) test('AF #88 실제 목표 판정과 통계 관측 교차 검증',()=>{
   const bytes = require('node:fs').readFileSync(process.env.AF_FEEDBACK_SOURCE);
   const hash = require('node:crypto').createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
-  assert.equal(hash,'2568137816b18e828554ad23e721ec9289db2c0f');
+  assert.equal(hash,'6755ac644721949efe37ef320265be1c225fd4a2');
   const source=bytes.toString();
   const block=(start,end)=>{
     const a=source.indexOf(start), b=source.indexOf(end,a);
@@ -116,4 +116,56 @@ if (process.env.AF_FEEDBACK_SOURCE) test('AF #88 실제 목표 판정과 통계 
     assert.equal(d.passiveAttr,0);
   }
   assert.equal(api.afQueueStatsRead({schema:1,rows})[0].completedAt,15000);
+});
+
+test('직접 저장 응답을 발신 원본과 대조하고 새 계정 확인 필수',()=>{
+  const {saved,lease,send}=setup(), time=saved.savedAt;
+  const {fromSaved}=require('../src/hub-af-queue-feedback.js');
+  const pending={...saved,until:time+300000};
+  const {proposalId,observationId,speciesId,savedAt}=saved;
+  const receipt={proposalId,observationId,speciesId,savedAt};
+  const reply={state:'saved',id:proposalId,receiver:saved.receiverId,until:pending.until,receipt};
+  const bind=x=>fromSaved(x,pending,()=>({...lease,until:time+20000}),()=>time);
+  assert.equal(bind(reply).receive(send()).state,'active');
+  for(const patch of [{state:'preview'},{receiver:id(10)},{id:id(11)},{until:time},
+    {receipt:{...receipt,speciesId:2}},{receipt:{...receipt,savedAt:time-1}},
+    {receipt:{...receipt,observationId:id(9)}},{receipt:{...receipt,email:'x'}}]){
+    assert.throws(()=>bind({...reply,...patch}));
+  }
+  lease.sameAccount=false;assert.throws(()=>bind(reply),/DISCONNECTED/);
+});
+test('재연결 후 동일 관측만 복원하고 순번과 누적 시간 유지',()=>{
+  const {send,rx,open,lease,advance}=setup();
+  lease.localConsent=true;rx.receive(send(3));
+  const raw=rx.checkpoint(), next=open();
+  assert.doesNotMatch(raw,/Account|Consent|consent|until/);
+  next.restore(raw);assert.match(next.summary(),/저장된 기록/);
+  assert.throws(()=>next.restore(raw),/INITIALIZED/);
+  assert.throws(()=>next.receive(send(3)),/REPLAY/);
+  assert.throws(()=>next.receive(edit(send(4),{elapsedMs:0})),/REPLAY/);
+  advance(300000);assert.equal(next.summary(),'새 관측 대기');
+  next.receive(send(4));assert.match(next.summary(),/^진행 중/);
+  advance(86400000);assert.throws(()=>open().restore(raw),/STALE/);
+});
+test('로컬 동의 철회, 다른 예약과 세션, 변조 필드 복원 거부',()=>{
+  const {rx,open,send,lease}=setup();rx.receive(send());
+  assert.throws(()=>rx.checkpoint(),/LOCAL_CONSENT/);
+  lease.localConsent=true;const raw=rx.checkpoint(),next=open();
+  for(const patch of [{observationId:id(9)},{sessionId:id(10)},{deviceId:id(11)},{consent:true}]){
+    assert.throws(()=>next.restore(edit(raw,patch)));
+  }
+  next.restore(raw);lease.localConsent=false;
+  assert.throws(()=>next.summary(),/LOCAL_CONSENT/);
+  assert.throws(()=>open().restore(raw),/LOCAL_CONSENT/);
+  lease.localConsent=true;lease.sameAccount=false;
+  assert.throws(()=>open().restore(raw),/DISCONNECTED/);
+});
+test('복원한 완료와 실패는 늦은 진행 회신으로 덮어쓰지 않음',()=>{
+  for(const failed of [false,true]){
+    const {tx,rx,lease,send,open}=setup();lease.localConsent=true;
+    rx.receive(failed?tx.encode(1,0,false,null,'RUN_FAILED'):send(1,false,true));
+    const next=open();next.restore(rx.checkpoint());
+    assert.match(next.summary(),/^저장된 기록 · 예약 (실패|목표 완료)/);
+    assert.throws(()=>next.receive(send(2)),/CLOSED/);
+  }
 });
