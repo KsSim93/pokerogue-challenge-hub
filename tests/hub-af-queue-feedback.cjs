@@ -84,6 +84,7 @@ const hotfixAFHash='96c62b410855c38ac6429bb8336d23566a92813f';
 const abilityFileAFHash='aaac0233cbc964787c8ed22b14f5d36bc905d5f2';
 const abilityDirectAFHash='0eb1d84539d5614f2332e18f6138d369f8039beb';
 const eventAFHash='8fed4a4407cf1538e98dda36b0fbf9a2dcd5357a';
+const abilityHealAFHash='0ca006fbd0f82a05397d8fcd17d009ca028b939a';
 const abilityEventAFHash='5a487c98926c4c85db33ceb6445eb3daf8841000';
 const nextQueueHash='75063f534b17bfcb86c317fa4be1973e2044873f';
 function readAF(){
@@ -91,14 +92,14 @@ function readAF(){
   const bytes = require('node:fs').readFileSync(process.env.AF_FEEDBACK_SOURCE);
   const hash = require('node:crypto').createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
   const localHash='381ba776a521f8efa9cb86f76cf3d5ac8ac0f041';
-  assert.ok([eventAFHash,abilityEventAFHash,abilityDirectAFHash,abilityFileAFHash,hotfixAFHash,integratedAFHash,nextQueueHash,localHash,'6755ac644721949efe37ef320265be1c225fd4a2','b7744d2fd8e78bc75d973a113ed169df7d2bfd3b'].includes(hash));
+  assert.ok([eventAFHash,abilityHealAFHash,abilityEventAFHash,abilityDirectAFHash,abilityFileAFHash,hotfixAFHash,integratedAFHash,nextQueueHash,localHash,'6755ac644721949efe37ef320265be1c225fd4a2','b7744d2fd8e78bc75d973a113ed169df7d2bfd3b'].includes(hash));
   const source=bytes.toString();
   const block=(start,end)=>{
     const a=source.indexOf(start), b=source.indexOf(end,a);
     assert.ok(a>=0 && b>a);
     return source.slice(a,b);
   };
-  if(hash===nextQueueHash||hash===integratedAFHash||hash===hotfixAFHash||hash===abilityFileAFHash||hash===abilityDirectAFHash||hash===eventAFHash||hash===abilityEventAFHash){
+  if(hash===nextQueueHash||hash===integratedAFHash||hash===hotfixAFHash||hash===abilityFileAFHash||hash===abilityDirectAFHash||hash===eventAFHash||hash===abilityEventAFHash||hash===abilityHealAFHash){
     return {source,block,hash,localHash,checkNextQueue:new Function('afQueue','afQueueProposalFail',
       block('  function afNextQueueCheck(', '  function afDirectCheck(')+';return afNextQueueCheck;')};
   }
@@ -122,7 +123,7 @@ if (process.env.AF_FEEDBACK_SOURCE) test('고정 AF 실제 목표 판정과 통�
   const {proposalId,observationId,speciesId,savedAt}=saved;
   job.hubReceipt={proposalId,observationId,speciesId,savedAt};
   let t=savedAt;
-  const localChannel=[eventAFHash,abilityEventAFHash,abilityDirectAFHash,abilityFileAFHash,hotfixAFHash,integratedAFHash,nextQueueHash,localHash].includes(hash)?new Function(
+  const localChannel=[eventAFHash,abilityHealAFHash,abilityEventAFHash,abilityDirectAFHash,abilityFileAFHash,hotfixAFHash,integratedAFHash,nextQueueHash,localHash].includes(hash)?new Function(
     block('  const afLocalProgressKey=', '  function afDexBridgeHubBoot(')+';return afLocalChannel;')():null;
   const localTx=localChannel?.(saved,()=>({...saved,until:t+20000,consent:true,localConfirmed:true}),()=>t);
   const data=new Map();
@@ -277,7 +278,7 @@ test('일반 특성 목표는 기존 HUB 회신 규격에서 숨특으로 치환
   assert.throws(()=>tx.encode(1,0,true,{candy:40,need:40,complete:false,rows}),/GOALS/);
   assert.equal(rx.summary(),'예약 관측 대기');
 });
-if([integratedAFHash,hotfixAFHash,abilityFileAFHash,abilityDirectAFHash,eventAFHash,abilityEventAFHash].includes(afFixture.hash))test('통합 AF 일반 특성·숨특·HUB 식별자 복원 및 통계 분리',()=>{
+if([integratedAFHash,hotfixAFHash,abilityFileAFHash,abilityDirectAFHash,eventAFHash,abilityHealAFHash,abilityEventAFHash].includes(afFixture.hash))test('통합 AF 일반 특성·숨특·HUB 식별자 복원 및 통계 분리',()=>{
   const {block}=afFixture;
   const api=new Function(block('  function afQueueV2Normalize(', '  function afQueueMigrate(')+block('  function afQueueStatsKey(', '  const AF_QUEUE_STATS_KEY=')+';return {normalize:afQueueV2Normalize,read:afQueueV2Read,merge:afQueueMerge,key:afQueueStatsKey};')();
   const receipt={proposalId:id(1),observationId:id(2),speciesId:142,savedAt:1800000000000};
