@@ -81,7 +81,7 @@ test('cancel marker write failure is reported without claiming remote shutdown',
 test('retire also removes stale observation payload but never removes cancel fence',()=>{
  const f=fixture();f.gm.del=k=>f.data.delete(k);f.hub.send(f.cmd(1));f.af.poll();f.hub.stop();
  const k=[...f.data.keys()].find(k=>k.endsWith('.command')).replace(/command$/,'observation');
- f.data.set(k,JSON.stringify({version:1,binding:f.binding,sequence:1,commandSequence:1,at:10000,live:{},progress:null}));
+ f.data.set(k,JSON.stringify({version:1,binding:f.options.binding,sequence:1,commandSequence:1,at:10000,live:{},progress:null}));
  f.advance(86401000);assert.equal(mail.retire({...f.options,confirmed:true}),true);
  assert.equal(f.data.size,2);assert.ok([...f.data.keys()].some(k=>k.endsWith('.retired')));assert.ok([...f.data.keys()].some(k=>k.endsWith('.cancelled')));
 });
