@@ -24,9 +24,30 @@ async function run(browser,viewport){
   const importFile=async data=>{await el('file').setInputFiles({name:'dex.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});await p.waitForFunction(()=>document.getElementById('file').value===''&&!document.getElementById('queueProposalLoad').disabled);assert.match(await txt('status'),/구조 검증 성공/);};
   const download=async id=>{const [d]=await Promise.all([p.waitForEvent('download',{timeout:10000}),click(id)]);assert.equal(await d.failure(),null);return {filename:d.suggestedFilename(),raw:fs.readFileSync(await d.path(),'utf8')};};
   const storage=()=>p.evaluate(k=>localStorage.getItem(k),key);
+  if(viewport.width<=480){
+    const nav=p.locator('.hub-mobile-nav');
+    const dims=await nav.evaluate(e=>({position:getComputedStyle(e).position,overflow:getComputedStyle(e).overflowX,client:e.clientWidth,scroll:e.scrollWidth,links:Array.from(e.querySelectorAll('a')).filter(a=>a.getClientRects().length).map(a=>a.getBoundingClientRect().height)}));
+    assert.equal(dims.position,'sticky');assert.equal(dims.overflow,'auto');assert.ok(dims.scroll>dims.client);assert.ok(dims.links.every(h=>h>=44));
+    await nav.getByText('저장·복원',{exact:true}).click();
+    await p.waitForFunction(()=>location.hash==='#localDexPanel');
+    const rect=await p.evaluate(()=>({nav:document.querySelector('.hub-mobile-nav').getBoundingClientRect().bottom,target:document.getElementById('localDexPanel').getBoundingClientRect().top}));
+    assert.ok(rect.target>=rect.nav-1,'anchor hidden by sticky navigation');
+    await p.evaluate(()=>window.scrollTo(0,0));
+  }
   await p.evaluate(()=>localStorage.setItem('hub-release-fixture-sentinel','unchanged'));
   assert.equal(await el('result').isHidden(),true);assert.equal(await el('dexAutoOn').isDisabled(),true);
+  assert.equal(await p.locator('.hub-mobile-nav a[href="#queueProposalPanel"]').isVisible(),false);
   const first=missing(1,10);await importFile(first);assert.equal(await storage(),null);
+  assert.equal(await p.locator('.hub-mobile-nav a[href="#queueProposalPanel"]').isVisible(),true);
+  await p.locator('.hub-mobile-nav a[href="#queueProposalPanel"]').click();
+  await p.waitForFunction(()=>location.hash==='#queueProposalPanel');
+  assert.equal(await p.locator('.queue-status-box #queueDirectStatus').count(),1);
+  if(viewport.width<=480){
+    const rect=await p.evaluate(()=>({nav:document.querySelector('.hub-mobile-nav').getBoundingClientRect().bottom,target:document.getElementById('queueProposalPanel').getBoundingClientRect().top}));
+    assert.ok(rect.target>=rect.nav-1,'예약 영역이 고정 탐색에 가려지면 안 됨');
+    assert.ok(await el('queueProposalConsent').evaluate(e=>e.parentElement.getBoundingClientRect().height>=44));
+  }
+
   await el('queueProposalVersion').selectOption('2');
   for(const goal of ['passive','discount','hidden']){
    await el('queueProposalGoal').selectOption(goal);await click('queueProposalLoad');await el('queueProposalSpecies').selectOption('1');
@@ -73,4 +94,4 @@ async function run(browser,viewport){
   console.log('PASS Firefox consent + automatic bridge + v2 files + explicit archive/history '+viewport.width+'x'+viewport.height);
  }finally{await ctx.close();}
 }
-(async()=>{const b=await firefox.launch({headless:true});try{console.log('Firefox '+b.version());for(const v of [{width:390,height:844},{width:1280,height:800}])await run(b,v);await require('./hub-af-feedback-firefox.cjs')(b);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const b=await firefox.launch({headless:true});try{console.log('Firefox '+b.version());for(const v of [{width:320,height:640},{width:390,height:844},{width:1280,height:800}])await run(b,v);await require('./hub-af-feedback-firefox.cjs')(b);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
