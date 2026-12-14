@@ -12,7 +12,7 @@
   const CLOUD_SETTINGS_ENABLED=false; // separate release gate; never enables AF execution
   let settingsUI=null;
   const settingsSession=()=>CLOUD_SETTINGS_ENABLED&&!cloudBlocked&&state.user&&state.auth?.currentUser?.uid===state.user.uid&&state.config?{uid:state.user.uid,epoch:state.epoch,projectId:state.config.projectId}:null;
-  function initSettingsUI(){try{settingsUI=window.HubAfSettingsUI.mount({doc:document,win:window,api:window.HubAfSettingsCloud,enabled:CLOUD_SETTINGS_ENABLED,session:settingsSession,createController:()=>{if(!settingsSession())throw Error('AUTH');return window.HubAfSettingsCloud.create({db:state.db,auth:state.auth,sdk:state.sdk.f});},download:(raw,name)=>{const u=URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}});}catch{}}
+  function initSettingsUI(){try{settingsUI=window.HubAfSettingsUI.mount({doc:document,win:window,api:window.HubAfSettingsCloud,enabled:CLOUD_SETTINGS_ENABLED,session:settingsSession,createController:()=>{if(!settingsSession())throw Error('AUTH');return window.HubAfSettingsCloud.create({db:state.db,auth:state.auth,sdk:state.sdk.f});},download:(raw,name)=>{const u=window.URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>window.URL.revokeObjectURL(u),1000);}});}catch{}}
   const cloudSession=()=>{
     if(!CLOUD_DEX_ENABLED||cloudBlocked||!state.user||!state.auth||state.auth.currentUser?.uid!==state.user.uid||!state.config)return null;
     return {uid:state.user.uid,email:state.user.email,projectId:state.config.projectId,epoch:state.epoch};
