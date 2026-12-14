@@ -94,6 +94,36 @@ async function mockSuite(html,TextEncoder,afApi=null){
  const paste=(b,p=fixture())=>{b.els.paste.value=JSON.stringify(p);b.click('parse')};
  const save=(b,replace=false)=>{check(b,'localDexConsent');if(replace)check(b,'localDexReplace');b.click('localDexSave')};
  const stored=b=>JSON.parse(b.shared.get(KEY));
+ const AUTO='pokerogue.challenge.hub.draft2.autosave.v1';
+ function withAutoCopy(){
+   const b=boot();b.arm();b.send(fixture());b.click('dexAutoOn');b.click('autoCopyEnable');
+   eq(b.shared.has(AUTO),true);return b;
+ }
+ test('automatic copy requires real approval and AF data',()=>{
+   const b=boot();paste(b);b.click('autoCopyEnable');b.arm();b.send(fixture());b.click('autoCopyEnable',false);eq(b.shared.size,0);
+ });
+ test('automatic receipt persists separately and reload never arms bridge',()=>{
+   const b=withAutoCopy();save(b);const manual=b.shared.get(KEY);
+   status(b.autoSend(fixture(2,87)),'PREVIEW_APPLIED');eq(b.shared.get(KEY),manual);
+   const c=boot(url,true,b.shared);eq(c.els.cards.textContent.includes('87'),true);eq(c.hello().enabled,false);
+   c.click('autoCopyRemove');eq(c.shared.has(AUTO),false);eq(c.shared.get(KEY),manual);eq(boot(url,true,c.shared).els.result.hidden,true);
+ });
+ test('automatic copy cannot cross AF sessions',()=>{
+   const b=withAutoCopy(),old=b.shared.get(AUTO);b.click('dexBridgeOff');b.arm();
+   const p=fixture(2,49),q=fixture(3,88);p.source.sessionId=q.source.sessionId=uid(315);
+   status(b.send(p),'PREVIEW_APPLIED');b.click('dexAutoOn');status(b.autoSend(q),'PREVIEW_APPLIED');
+   eq(b.shared.get(AUTO),old);eq(b.els.autoCopyStatus.textContent.includes('중단'),true);
+ });
+ test('quota failure keeps received preview and last valid copy',()=>{
+   const b=withAutoCopy(),old=b.shared.get(AUTO);b.faults.write=true;
+   status(b.autoSend(fixture(2,89)),'PREVIEW_APPLIED');eq(b.shared.get(AUTO),old);eq(b.els.cards.textContent.includes('89'),true);
+ });
+ test('concurrent changes prevent stale delete and overwrite',()=>{
+   const b=withAutoCopy();b.shared.set(AUTO,'changed');b.autoSend(fixture(2,88));b.click('autoCopyRemove');eq(b.shared.get(AUTO),'changed');
+ });
+ test('damaged automatic copy can be cleared without restoring',()=>{
+   const b=boot(url,true,new Map([[AUTO,'broken']]));eq(b.els.result.hidden,true);b.click('autoCopyRemove');eq(b.shared.size,0);
+ });
  test('initial state and no implicit persistence',()=>{const b=boot();eq(b.els.localDexSave.disabled,true);eq(b.els.localDexRestore.disabled,true);paste(b);eq(b.shared.size,0);eq(b.els.localDexConsent.disabled,false);eq(b.els.localDexSave.disabled,true)});
  test('explicit trusted save only',()=>{const b=boot();paste(b);b.click('localDexSave');eq(b.shared.size,0);check(b,'localDexConsent');b.click('localDexSave',false);eq(b.shared.size,0);b.click('localDexSave');eq(stored(b).origin,'file');eq(stored(b).payload,JSON.stringify(fixture()));eq(b.els.localDexConsent.checked,false)});
  test('new receiver receipt does not overwrite or inherit consent',()=>{const b=boot();b.arm();status(b.send(fixture()),'PREVIEW_APPLIED');save(b);const old=b.shared.get(KEY);check(b,'localDexConsent');check(b,'localDexReplace');status(b.send(fixture(2,66)),'PREVIEW_APPLIED');eq(b.shared.get(KEY),old);eq(b.els.localDexConsent.checked,false);eq(b.els.localDexReplace.checked,false);eq(b.els.localDexSave.disabled,true);save(b,true);eq(JSON.parse(stored(b).payload).starters[0].candy,66);eq(stored(b).origin,'af')});

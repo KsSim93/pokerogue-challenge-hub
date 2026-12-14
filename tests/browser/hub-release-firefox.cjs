@@ -50,10 +50,13 @@ async function run(browser,viewport){
    window.sendNext=()=>{emit(auto.EVENTS.hello,{});emit(auto.EVENTS.request,{consentId:autoReady.consentId,raw:JSON.stringify(env(next,uid2))});return acks.at(-1).status;};return {enabled,disabled,retained,acks:acks.map(x=>x.status)};
   },{first:fixture(3,19),next:fixture(4,27),uid1:uid(21003),uid2:uid(21004),consent:uid(99)});
   assert.deepEqual(received.acks,['PREVIEW_APPLIED','NOT_ARMED']);assert.equal(received.enabled,false);assert.equal(received.disabled,false);assert.match(received.retained,/19/);
-  await click('dexAutoOn');
+  await click('autoCopyEnable');await click('dexAutoOn');
   assert.equal(await p.evaluate(()=>window.sendNext()),'PREVIEW_APPLIED');
   await click('dexAutoOff');assert.equal(await el('dexAutoOff').isDisabled(),true);
   assert.match(await txt('cards'),/27/);assert.equal(await storage(),saved);
+  await p.reload();assert.match(await txt('cards'),/27/);assert.match(await txt('autoCopyStatus'),/자동 복원 완료/);
+  assert.equal(await el('dexBridgeOff').isDisabled(),true);await click('autoCopyRemove');await p.reload();
+  assert.equal(await el('result').isHidden(),true);assert.equal(await storage(),saved);
   assert.equal(await p.evaluate(()=>localStorage.getItem('hub-release-fixture-sentinel')),'unchanged');
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected.filter(x=>!x.endsWith('/favicon.ico')),[]);
   console.log('PASS Firefox consent + automatic bridge + v2 files + explicit archive/history '+viewport.width+'x'+viewport.height);
