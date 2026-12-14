@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict'),{test}=require('node:test'),api=require('../src/hub-af-monitor.js'),ui=require('../src/hub-af-monitor-publisher.js');
+const sample={state:'running',wave:50,speciesId:142,goals:{ability0:2,ability1:3,hidden:0,passive:2,cost:0,nature:0,candy:2},candyHave:24,candyNeed:40,candyDelta:4,voucherDelta:1,queueRemaining:2,queueCompleted:1,lastCompletedSpeciesId:248,error:'none'};
+const wait=()=>new Promise(r=>setImmediate(r));
+function fixture(enabled=true){
+ const el=Object.fromEntries(['On','Off','Status'].map(k=>['afMonitorPublish'+k,{textContent:'',disabled:false}]));
+ const listeners={},events=[],sent=[];let identity={uid:'alice',projectId:'test',epoch:1},t=100000,tick,close=0,revoke=0,pending=null;
+ const doc={getElementById:id=>el[id],addEventListener:(k,f)=>listeners[k]=f,dispatchEvent:e=>events.push(e.type)};
+ const win={CustomEvent:class{constructor(type){this.type=type;}},setInterval:f=>{tick=f;return 1;},clearInterval:()=>{},addEventListener:()=>{}};
+ const uiState=ui.mount({doc,win,api,enabled,session:()=>identity,now:()=>t,createPublisher:consent=>({publish:async(s,at)=>{assert.ok(consent());sent.push({s,at});if(pending)await pending;},close:()=>{close++;},revoke:async()=>{assert.ok(consent());revoke++;}})});
+ return {el,events,sent,uiState,click:(k,trust=true)=>el['afMonitorPublish'+k].onclick({isTrusted:trust}),emit:(x)=>listeners[ui.EVENT]({detail:JSON.stringify(x)}),account:x=>{identity=x;},time:x=>{t=x;},tick:()=>tick?.(),pending:x=>{pending=x;},get close(){return close;},get revoke(){return revoke;}};
+}
+test('운영 게이트와 명시적 클릭 없이는 게시하지 않음',async()=>{const x=fixture(false);x.click('On');await x.emit({observedAt:100000,sample});assert.equal(x.sent.length,0);assert.equal(x.el.afMonitorPublishOn.disabled,true);const y=fixture();y.click('On',false);await y.emit({observedAt:100000,sample});assert.equal(y.sent.length,0);});
+test('새로운 유효 표본만 전송, 재생·비밀 필드·오래된 표본·연속 쓰기 차단',async()=>{const x=fixture();x.click('On');await x.emit({observedAt:100000,sample:{...sample,token:'secret'}});await x.emit({observedAt:1,sample});assert.equal(x.sent.length,0);await x.emit({observedAt:100000,sample});await x.emit({observedAt:100000,sample});x.time(101000);await x.emit({observedAt:101000,sample});assert.equal(x.sent.length,1);x.time(110000);await x.emit({observedAt:110000,sample});assert.equal(x.sent.length,2);x.click('Off');assert.equal(x.revoke,1);assert.ok(x.events.includes(ui.STOP));await x.emit({observedAt:110001,sample});assert.equal(x.sent.length,2);});
+test('게시 중 계정 전환 또는 페이지 reset은 이전 상태와 후속 게시를 폐기',async()=>{const x=fixture();x.click('On');let finish;x.pending(new Promise(r=>finish=r));const send=x.emit({observedAt:100000,sample});await wait();x.account({uid:'bob',projectId:'test',epoch:2});x.tick();finish();await send;assert.equal(x.close,1);assert.match(x.el.afMonitorPublishStatus.textContent,/계정 변경/);assert.equal(x.el.afMonitorPublishOff.disabled,true);await x.emit({observedAt:100001,sample});assert.equal(x.sent.length,1);});
