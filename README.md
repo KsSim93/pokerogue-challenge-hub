@@ -1,10 +1,21 @@
-# PokéRogue Challenge HUB v1.1
+# PokéRogue Challenge HUB v1.2.8
 
 [사이트 열기](https://kssim93.github.io/pokerogue-challenge-hub/)
 
 18타입/9세대 챌린지, 스타터 도감, 특성 역검색, 10코스트 파티 빌더. 개인 기록은 공개 저장소에 커밋하지 않습니다.
 
-## Google 계정 동기화 (최초 설정)
+## 개인 도감 및 AF 연동
+
+[개인 도감 및 파밍 관리](https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/draft2.html) · [별도 수동 시험 페이지](https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/manual-test-1.2.8.html)
+
+- AF draft.2 도감 JSON 가져오기 또는 명시 수동 전송, 관측 기반 필터·파밍 추천·파티 구성.
+- 브라우저 로컬 도감은 명시 저장·복원·삭제만 지원하며 기존 챌린지 기록과 별도입니다. 평문 저장이므로 공용 기기에서는 사용하지 마세요.
+- 사탕·해금 이력은 탭에서 명시 추가하고 JSON으로 내보냅니다. 사탕 잔액 차이는 실제 획득량이 아닙니다.
+- 예약 제안 v1/v2는 AF 지원판에 수동 파일로 가져옵니다. 참고 가격과 관측값을 구분하고 동일 계정 및 AF 현재 검증 결과를 확인한 뒤 등록하세요. 자동 시작하지 않습니다.
+- 자동 도감 수신과 개인 도감 Firebase 저장은 현재 비활성입니다. 기존 챌린지 기록의 Google 동기화는 아래 설명과 같이 유지됩니다.
+- 실제 Android 통합판/운영 Firebase 개인 도감은 미검증입니다. 기존 v1.2.7/1.2.8 시험 페이지와 AF 설치판을 보존합니다.
+
+## Google 계정 동기화 (기존 챌린지 기록 최초 설정)
 
 1. [Firebase 콘솔](https://console.firebase.google.com/)에서 프로젝트를 생성합니다. Spark 무료 요금제를 사용하고 Google Analytics는 필요하지 않으면 끕니다.
 2. 프로젝트 개요의 웹 앱(</>) 추가에서 앱을 등록합니다. Firebase Hosting은 설정할 필요가 없습니다. 표시된 `firebaseConfig` 객체를 복사합니다. 프로젝트 설정 > 일반 > 내 앱에서도 다시 확인할 수 있습니다.
@@ -29,3 +40,7 @@
 
 Firebase 프로젝트 생성 및 인증/규칙 게시 후 실제 PC/모바일 동기화 검증이 필요합니다.
 게임 서버 또는 세이브 데이터에는 접근하지 않습니다.
+
+## 개발 검증
+
+버전별 preview 브랜치와 main push에서 Node 회귀, 격리 demo Firestore Rules, 실제 Firefox 브라우저 회귀를 실행합니다. 브라우저 시험은 합성 기록·도감 및 로컬 응답으로 진행하며 게임 서버나 운영 Firebase에는 연결하지 않습니다. main push 시험은 배포 후 검증도 수행하며, 병합 전 후보 브랜치의 최신 SHA 검증을 별도로 통과해야 합니다.
