@@ -201,3 +201,34 @@ test('계정 변경·동의 철회·시간 경과·페이지 종료·후보 교�
     assert.equal(x.calls.length,0);
   }
 });
+
+function reconnectControl(f,readConfirmed){
+  const {doc,win}=f.args,find=doc.getElementById,make=doc.createElement;
+  let click,button;
+  const anchor=find('queueDirectStatus'),after=anchor.after;
+  anchor.after=el=>{if(el.id==='afQueueReconnect'){button=el;el.isConnected=true;}else after(el);};
+  doc.getElementById=id=>id==='afQueueReconnect'?button:find(id);
+  doc.createElement=name=>name==='button'?{style:{},addEventListener:(_,fn)=>click=fn,
+    removeEventListener(){},remove(){this.isConnected=false;button=null;}}:make();
+  const offer=bridge.offerReconnect({...f.args,readConfirmed});
+  return {offer,press:(isTrusted=true)=>click({isTrusted}),button:()=>button};
+}
+test('다시 확인 · 이전 승인과 합성 클릭 거부, 재확인 후 새 회신만 표시',async()=>{
+  const f=restart();f.tick(20);
+  let count=0;
+  const c=reconnectControl(f,()=>{count++;return f.args});
+  await c.press(false);assert.equal(count,0);
+  await c.press();assert.equal(c.button().disabled,false);assert.equal(f.timers.size,0);
+  f.lease.confirmedAt=f.args.now();
+  await c.press();assert.match(f.text(),/이전 연결 기록/);
+  assert.equal(c.button(),null);
+  f.lease.confirmedObservationId=null;f.tick();
+  assert.equal(f.text(),undefined);assert.equal(f.timers.size,0);
+});
+test('연결 확인 중 중복 입력 및 화면 종료 후 늦은 응답 무시',async()=>{
+  const f=restart();let count=0,resolve;
+  const c=reconnectControl(f,()=>new Promise(done=>{count++;resolve=done}));
+  const pending=c.press();await c.press();assert.equal(count,1);
+  f.events.get('pagehide')();resolve(f.args);await pending;
+  assert.equal(c.button(),null);assert.equal(f.timers.size,0);assert.equal(c.offer.panel,null);
+});

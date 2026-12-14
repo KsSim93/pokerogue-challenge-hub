@@ -63,14 +63,39 @@ const url = 'https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/draf
     await hub.reload();
     await init(hub);
     assert.equal(await panel.count(),0);
-    await hub.evaluate(()=>{
+    await af.reload();
+    await init(af);
+    const fresh=await af.evaluate(()=>{
       const r=sample.args.registration;
       r.receiverId=crypto.randomUUID();
       r.sessionId=crypto.randomUUID();
-      Object.assign(sample.lease,r,{confirmedAt:Date.now(),confirmedObservationId:r.observationId});
-      HubAfFeedbackBridge.reconnect({...sample.args,doc:document,win:window,storage:localStorage});
+      Object.assign(sample.lease,r);
+      sample.tx=HubAfFeedbackBridge.sender(sample.args);
+      return r;
     });
+    await hub.evaluate(registration=>{
+      sample.requests=0;
+      sample.offer=HubAfFeedbackBridge.offerReconnect({doc:document,win:window,readConfirmed:async()=>{
+        sample.requests++;
+        Object.assign(sample.lease,registration,{confirmedAt:Date.now(),confirmedObservationId:registration.observationId});
+        return {...sample.args,registration,storage:localStorage};
+      }});
+      document.getElementById('afQueueReconnect').click();
+    },fresh);
+    assert.equal(await hub.evaluate(()=>sample.requests),0);
+    assert.equal(await panel.count(),0);
+    await hub.locator('#afQueueReconnect').click();
+    await panel.waitFor();
     assert.match(await panel.textContent(),/이전 연결 기록 · 예약 목표 완료/);
+    assert.equal(await hub.evaluate(()=>sample.requests),1);
+    const freshRows=await af.evaluate(()=>{
+      sample.tx.publish(sample.job,{observationId:sample.job.hubReceipt.observationId,elapsedMs:1000,active:false},
+        {complete:false,need:35,candy:35,rows:[{key:'passive',done:true},{key:'hidden',done:false}]});
+      return [...sample.data];
+    });
+    await hub.evaluate(rows=>{for(const [k,v] of rows) sample.data.set(k,v)},freshRows);
+    await hub.waitForFunction(()=>document.getElementById('afQueueProgress')?.textContent.startsWith('일시정지'),null,{timeout:12000});
+    assert.doesNotMatch(await panel.textContent(),/이전 연결|후보7/);
     await hub.evaluate(()=>{sample.lease.sameAccount=false});
     await panel.waitFor({state:'detached',timeout:12000});
     assert.deepEqual(errors,[]);

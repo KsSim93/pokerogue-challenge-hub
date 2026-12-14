@@ -192,5 +192,60 @@
     }
     return Object.freeze({dispose,suggest,buildNext});
   }
-  return Object.freeze({sender,mount,reconnect});
+  // Call from the trusted adapter only. The page never supplies the lease.
+  function offerReconnect({doc,win,readConfirmed,now=Date.now}) {
+    const anchor=doc.getElementById('queueDirectStatus');
+    if (!anchor || typeof readConfirmed!=='function' || doc.getElementById('afQueueReconnect') ||
+        doc.getElementById('afQueueProgress')) throw Error('PANEL');
+    const button=doc.createElement('button');
+    button.type='button';
+    button.id='afQueueReconnect';
+    button.style.minHeight='44px';
+    button.textContent='AF 예약 다시 확인';
+    let active=null, stopped=false, busy=false;
+    const current=()=>!stopped && button.isConnected && doc.getElementById('queueDirectStatus')===anchor &&
+      doc.getElementById(button.id)===button;
+    function dispose(){
+      if(stopped)return;
+      stopped=true;
+      win.removeEventListener('pagehide',dispose);
+      button.removeEventListener('click',onClick);
+      button.remove();
+      active?.dispose();
+    }
+    async function onClick(event){
+      if (!event.isTrusted || busy || !current()) return;
+      busy=true;button.disabled=true;
+      const requested=now();
+      try {
+        const session=await readConfirmed();
+        if(!current())return dispose();
+        const {registration,live,gm,storage}=session;
+        const checked=live();
+        if (!Number.isSafeInteger(requested) || !Number.isSafeInteger(checked?.confirmedAt) ||
+            checked.confirmedAt<requested || now()-requested>=300000) throw Error('CONFIRM');
+        const {confirmedAt,confirmedObservationId}=checked;
+        const bound=()=>{
+          const lease=live();
+          if(lease?.confirmedAt!==confirmedAt || lease.confirmedObservationId!==confirmedObservationId)
+            throw Error('CONFIRM');
+          return lease;
+        };
+        active=reconnect({registration,live:bound,gm,storage,doc,win,now});
+        if(!doc.getElementById('afQueueProgress'))throw Error('DISCONNECTED');
+        button.removeEventListener('click',onClick);
+        button.remove();
+      } catch {
+        if(current()){
+          button.textContent='연결과 계정 확인 후 다시 시도';
+          button.disabled=false;
+        }
+      } finally {busy=false;}
+    }
+    anchor.after(button);
+    button.addEventListener('click',onClick);
+    win.addEventListener('pagehide',dispose);
+    return Object.freeze({dispose,get panel(){return active;}});
+  }
+  return Object.freeze({sender,mount,reconnect,offerReconnect});
 });
