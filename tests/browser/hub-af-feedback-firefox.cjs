@@ -16,6 +16,8 @@ const url = 'https://kssim93.github.io/pokerogue-challenge-hub/preview/v1.2/draf
     await ctx.route('**/*',r=>r.request().url()===url && r.request().isNavigationRequest()
       ? r.fulfill({contentType:'text/html; charset=utf-8',body:bytes}) : r.abort());
     const hub = await ctx.newPage(), af = await ctx.newPage();
+    await af.route('https://af.invalid/mock',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><body></body>'}));
+    await af.goto('https://af.invalid/mock');
     const errors=[];
     for (const page of [hub,af]) page.on('pageerror',e=>errors.push(e.message));
     await hub.goto(url);
