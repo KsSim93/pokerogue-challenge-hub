@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict'),{test}=require('node:test'),api=require('../src/hub-af-monitor.js'),ui=require('../src/hub-af-monitor-ui.js');
+const sample={state:'running',wave:50,speciesId:142,goals:{ability0:1,ability1:3,hidden:0,passive:0,cost:0,nature:0,candy:2},candyHave:24,candyNeed:40,candyDelta:4,voucherDelta:1,queueRemaining:2,queueCompleted:1,lastCompletedSpeciesId:248,error:'none'};
+const wait=()=>new Promise(resolve=>setImmediate(resolve));
+function fixture(enabled=true){
+ const el=Object.fromEntries(['On','Off','Status','Updated','Sample','Run','Target','Counts','Queue','Error','Goals'].map(k=>['afMonitor'+k,{textContent:'',hidden:false,disabled:false}]));
+ let identity={uid:'alice',projectId:'test',epoch:1},tick,now=100000,reply={data:{sample,observedAt:now,updatedAt:now},status:'recent'},reads=0,closed=0;
+ const mount=ui.mount({doc:{getElementById:id=>el[id]},win:{setInterval:f=>{tick=f;return 1;},clearInterval:()=>{},addEventListener:()=>{}},api,enabled,session:()=>identity,now:()=>now,createReader:()=>({read:async()=>{reads++;if(reply instanceof Error)throw reply;return await reply;},close:()=>{closed++;}})});
+ const click=k=>el['afMonitor'+k].onclick({isTrusted:true});
+ return {el,mount,click,tick:()=>tick?.(),get reads(){return reads;},get closed(){return closed;},reply:x=>{reply=x;},account:x=>{identity=x;},time:x=>{now=x;}};
+}
+test('gate disabled, no read even for trusted click',()=>{const x=fixture(false);x.click('On');assert.equal(x.reads,0);assert.equal(x.el.afMonitorOn.disabled,true);assert.equal(x.el.afMonitorSample.hidden,true);});
+test('read-only status, actual goal values, stale and failed refresh retain labeled last record',async()=>{const x=fixture();x.el.afMonitorOn.onclick({isTrusted:false});assert.equal(x.reads,0);x.click('On');await wait();assert.equal(x.el.afMonitorStatus.textContent,'최근 수신 · 읽기 전용');assert.match(x.el.afMonitorRun.textContent,/50/);assert.match(x.el.afMonitorGoals.textContent,/일반 특성 2: 완료/);assert.match(x.el.afMonitorCounts.textContent,/24 \/ 40/);x.time(200001);x.reply(new Error('raw secret'));x.tick();await wait();assert.match(x.el.afMonitorStatus.textContent,/서버 조회 실패/);assert.equal(x.el.afMonitorSample.hidden,false);assert.ok(!x.el.afMonitorStatus.textContent.includes('secret'));x.click('Off');assert.equal(x.el.afMonitorSample.hidden,true);assert.equal(x.closed,1);});
+test('account change while request pending discards old data',async()=>{const x=fixture();let finish;x.reply(new Promise(r=>finish=r));x.click('On');x.account({uid:'bob',projectId:'test',epoch:2});finish({data:{sample,observedAt:100000,updatedAt:100000},status:'recent'});await wait();assert.equal(x.el.afMonitorSample.hidden,true);assert.equal(x.closed,1);assert.match(x.el.afMonitorStatus.textContent,/계정 변경/);});
+test('strict observation excludes raw secrets and unknown fields',()=>{assert.deepEqual(api.observation(sample),sample);assert.throws(()=>api.observation({...sample,token:'x'}),/OBSERVATION/);assert.throws(()=>api.observation({...sample,goals:{...sample.goals,extra:1}}),/OBSERVATION/);});

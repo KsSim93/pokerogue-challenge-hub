@@ -81,7 +81,7 @@ service cloud.firestore {
         let d = request.resource.data;
         let k = ['format','version','publisher','sequence','state','wave','speciesId','goals','candyHave','candyNeed','candyDelta','voucherDelta','queueRemaining','queueCompleted','lastCompletedSpeciesId','error','observedAt','updatedAt'];
         return d.keys().hasAll(k) && d.keys().hasOnly(k)
-          && d.format == 'pokerogue.hub.af-monitor' && d.version == 1
+          && d.format == 'pokerogue.hub.af-monitor' && d.version is int && d.version == 1
           && d.publisher is string && d.publisher.matches('[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
           && n(d.sequence,2147483647) && d.sequence > 0
           && d.state in ['idle','running','stopped','restarting','error']

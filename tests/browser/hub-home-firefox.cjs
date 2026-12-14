@@ -26,6 +26,10 @@ async function run(browser,viewport){
   assert.deepEqual(await p.evaluate(()=>window.hubRecordBridge.get()),record);
   await p.locator('nav button[data-tab="settings"]').click();
   for(const id of ['cloudDexFile','cloudDexObserve','cloudDexPrepare','cloudDexUpload','cloudDexDownload','cloudDexDelete'])assert.equal(await p.locator('#'+id).isDisabled(),true,id);
+  assert.equal(await p.locator('#afMonitorOn').isDisabled(),true);
+  assert.equal(await p.locator('#afMonitorOff').isDisabled(),true);
+  assert.equal(await p.locator('#afMonitorStatus').textContent(),'개발 후보 · 연결 비활성');
+  assert.equal(await p.locator('#afMonitorSample').isHidden(),true);
   // Exercise the actual sync.js download callback on the full home page, not an injected stub.
   for(const id of ['afSettingsRead','afSettingsSave'])assert.equal(await p.locator('#'+id).isDisabled(),true,id);
   const values={heal:false,interval:1200};
