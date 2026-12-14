@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{firefox}=require('playwright');
+const root=path.join(__dirname,'../..'),html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const markup=html.slice(html.indexOf('<div class="panel" id="afSettingsPanel">'),html.indexOf('<div class="panel"><h2>도감 데이터</h2>'));
+(async()=>{const browser=await firefox.launch({headless:true});try{
+ const ctx=await browser.newContext({viewport:{width:390,height:844}}),p=await ctx.newPage();await p.setContent(markup);
+ for(const f of ['hub-af-settings-cloud.js','hub-af-settings-ui.js'])await p.addScriptTag({content:fs.readFileSync(path.join(root,'src',f),'utf8')});
+ await p.evaluate(()=>{window.calls=0;window.exports=[];HubAfSettingsUI.mount({doc:document,win:window,api:HubAfSettingsCloud,enabled:false,session:()=>null,createController:()=>{calls++;throw Error('unexpected')},download:(raw,name)=>exports.push({raw,name})});});
+ const file=p.locator('#afSettingsFile');await file.setInputFiles({name:'settings.json',mimeType:'application/json',buffer:Buffer.from('{"schema":1,"values":{"heal":false,"interval":1200}}')});
+ await p.waitForFunction(()=>!document.getElementById('afSettingsExport').disabled);
+ assert.equal(await p.locator('#afSettingsRead').isDisabled(),true);assert.equal(await p.locator('#afSettingsSave').isDisabled(),true);
+ await p.locator('#afSettingsExport').click();assert.deepEqual(await p.evaluate(()=>JSON.parse(exports[0].raw).values),{heal:false,interval:1200});assert.equal(await p.evaluate(()=>calls),0);
+ await p.locator('#afSettingsEditor').fill('{"schema":1,"values":{"running":true}}');assert.equal(await p.locator('#afSettingsExport').isDisabled(),true);
+ console.log('PASS actual HUB settings panel, file input, JSON edit, export and disabled cloud gate');await ctx.close();
+ }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

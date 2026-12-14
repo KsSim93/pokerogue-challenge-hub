@@ -70,3 +70,6 @@ jobs:
         run: NODE_PATH="$RUNNER_TEMP/hub-browser/node_modules" timeout 120s node tests/browser/hub-release-firefox.cjs
       - name: Actual Firefox home navigation and legacy record isolation
         run: NODE_PATH="$RUNNER_TEMP/hub-browser/node_modules" timeout 120s node tests/browser/hub-home-firefox.cjs
+
+      - name: AF settings panel mobile Firefox gate and JSON exchange
+        run: NODE_PATH="$RUNNER_TEMP/hub-browser/node_modules" timeout 60s node tests/browser/hub-settings-firefox.cjs

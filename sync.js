@@ -9,11 +9,15 @@
   // Deployment gate: enable only after rules/emulator, security and browser verification.
   const CLOUD_DEX_ENABLED=false;
   let cloudUI=null,cloudBlocked=false;
+  const CLOUD_SETTINGS_ENABLED=false; // separate release gate; never enables AF execution
+  let settingsUI=null;
+  const settingsSession=()=>CLOUD_SETTINGS_ENABLED&&!cloudBlocked&&state.user&&state.auth?.currentUser?.uid===state.user.uid&&state.config?{uid:state.user.uid,epoch:state.epoch,projectId:state.config.projectId}:null;
+  function initSettingsUI(){try{settingsUI=window.HubAfSettingsUI.mount({doc:document,win:window,api:window.HubAfSettingsCloud,enabled:CLOUD_SETTINGS_ENABLED,session:settingsSession,createController:()=>{if(!settingsSession())throw Error('AUTH');return window.HubAfSettingsCloud.create({db:state.db,auth:state.auth,sdk:state.sdk.f});},download:(raw,name)=>{const u=URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}});}catch{}}
   const cloudSession=()=>{
     if(!CLOUD_DEX_ENABLED||cloudBlocked||!state.user||!state.auth||state.auth.currentUser?.uid!==state.user.uid||!state.config)return null;
     return {uid:state.user.uid,email:state.user.email,projectId:state.config.projectId,epoch:state.epoch};
   };
-  function cloudReset(message){try{cloudUI?.reset(message)}catch{}}
+  function cloudReset(message){try{cloudUI?.reset(message)}catch{}try{settingsUI?.reset(message)}catch{}}
   function initCloudUI(){
     try{
       cloudUI=window.HubAfCloudDexUI.mount({document,window,enabled:CLOUD_DEX_ENABLED,session:cloudSession,
@@ -192,7 +196,7 @@
   window.addEventListener('online',schedule);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule()});
   setInterval(()=>{if(!document.hidden&&!state.busy&&!state.conflict&&state.user)sync()},45000);
-  buttons();initCloudUI();
+  buttons();initCloudUI();initSettingsUI();
   const DEFAULT_CONFIG={"apiKey":"AIzaSyA7QVC9ekfYvRcl9NsmRopIqAzqnjLzUNU","authDomain":"pokerogue-challenge-hub.firebaseapp.com","projectId":"pokerogue-challenge-hub","storageBucket":"pokerogue-challenge-hub.firebasestorage.app","messagingSenderId":"19824321390","appId":"1:19824321390:web:6f0c3bdb2e911a1190d77f"};
   const cfg=load(CFG)||DEFAULT_CONFIG;
   if(cfg){$('syncConfig').value=JSON.stringify(cfg,null,2);connect(configFrom(JSON.stringify(cfg))).catch(e=>say('Firebase 연결 실패: '+(e.code||e.message)))}
