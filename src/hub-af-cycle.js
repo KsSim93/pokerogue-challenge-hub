@@ -107,5 +107,28 @@
    return Object.freeze({state:'reapproval-required',historical:true,resumeAllowed:false,current:p.current.speciesId,
      completed:Object.freeze([...p.completed]),previousPhase:p.phase,previousReason:p.reason,observedAt:p.at});
  }
- return Object.freeze({create,inspectCheckpoint});
+ // P3 read-only reconciliation against independently observed AF storage.
+ // A checkpoint cannot grant permission or resolve an uncertain write by itself.
+ function reconcileCheckpoint(raw,{deviceId,now=Date.now(),readStored}={}){
+   const view=inspectCheckpoint(raw,{deviceId,now});
+   check(typeof readStored==='function','RECONCILE');
+   const record=JSON.parse(raw),observed=readStored();
+   const base={...view,resumeAllowed:false,automaticReplay:false};
+   if(!observed||observed.deviceId!==deviceId||observed.sameAccount!==true||
+      !uuid(observed.sessionId)||!idList(observed.queued,50)||!Array.isArray(observed.receipts)||observed.receipts.length>50||
+      !observed.receipts.every(validReceipt)||new Set(observed.receipts.map(r=>r.speciesId)).size!==observed.receipts.length||
+      new Set(observed.receipts.map(r=>r.observationId)).size!==observed.receipts.length||
+      new Set(observed.receipts.map(r=>r.proposalId)).size!==observed.receipts.length||
+      !observed.receipts.every(r=>observed.queued.includes(r.speciesId)&&r.savedAt<=now))
+     return Object.freeze({...base,reconciliation:'unverified'});
+   const saved=observed.receipts.find(r=>r.speciesId===record.current.speciesId);
+   if(!saved||receiptKeys.some(k=>saved[k]!==record.current[k]))
+     return Object.freeze({...base,reconciliation:'receipt-mismatch'});
+   // The pending proposal is intentionally not persisted in v1; a matching
+   // previous receipt cannot prove whether a later save or start happened.
+   const uncertain=['waitingSave','waitingStart'].includes(record.phase);
+   return Object.freeze({...base,reconciliation:uncertain?'manual-review-required':'receipt-matched',
+     sessionChanged:observed.sessionId!==record.binding.sessionId});
+ }
+ return Object.freeze({create,inspectCheckpoint,reconcileCheckpoint});
 });

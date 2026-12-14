@@ -56,3 +56,17 @@ test('P2 명령 발급부터 만료: 미전송 명령, 지연 전송 및 지연 
  const c=setup();c.progress(7);c.capture();c.advance(119000);const sent=c.core.takeCommand();assert.equal(c.save(sent).speciesId,4);c.advance(120000);assert.equal(c.core.takeCommand(),null);assert.equal(c.core.status().reason,'TIMEOUT');
  const e=setup();e.progress(7);e.capture();e.advance(119000);const old=e.core.takeCommand();e.advance(1000);assert.equal(e.save(old),null);assert.equal(e.core.status().reason,'TIMEOUT');assert.equal(e.core.takeCommand(),null);
 });
+
+test('P3 저장 receipt 대조는 동일 계정 관측과 정확한 식별자를 요구하고 자동 실행권을 복원하지 않음',()=>{
+ const f=setup();f.progress(7);const raw=f.core.checkpoint(),saved=JSON.parse(raw).current;
+ const observed={deviceId:f.binding.deviceId,sessionId:uid(71),sameAccount:true,queued:[142],receipts:[saved]};
+ const reconcile=o=>cycle.reconcileCheckpoint(raw,{deviceId:f.binding.deviceId,now:f.clock(),readStored:()=>o});
+ assert.equal(reconcile(observed).reconciliation,'receipt-matched');assert.equal(reconcile(observed).sessionChanged,true);
+ assert.equal(reconcile(observed).resumeAllowed,false);assert.equal(reconcile(observed).automaticReplay,false);
+ assert.equal(reconcile({...observed,sameAccount:false}).reconciliation,'unverified');
+ assert.equal(reconcile({...observed,receipts:[{...saved,observationId:uid(98)}]}).reconciliation,'receipt-mismatch');
+ assert.equal(reconcile({...observed,receipts:[saved,saved]}).reconciliation,'unverified');
+ f.capture();f.core.takeCommand();const pending=f.core.checkpoint();
+ const p=cycle.reconcileCheckpoint(pending,{deviceId:f.binding.deviceId,now:f.clock(),readStored:()=>observed});
+ assert.equal(p.reconciliation,'manual-review-required');assert.equal(p.automaticReplay,false);
+});
