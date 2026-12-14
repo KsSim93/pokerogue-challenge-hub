@@ -13,7 +13,7 @@ for(const m of html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)){
 }
 assert.ok(files.size>3);
 async function run(browser,viewport){
- const ctx=await browser.newContext({viewport,serviceWorkers:'block'});
+ const ctx=await browser.newContext({viewport,acceptDownloads:true,serviceWorkers:'block'});
  try{
   const blocked=[],errors=[];
   await ctx.route('**/*',route=>{const url=route.request().url(),f=files.get(url);if(f)return route.fulfill({status:200,...f});blocked.push(url);return route.abort();});
@@ -26,6 +26,27 @@ async function run(browser,viewport){
   assert.deepEqual(await p.evaluate(()=>window.hubRecordBridge.get()),record);
   await p.locator('nav button[data-tab="settings"]').click();
   for(const id of ['cloudDexFile','cloudDexObserve','cloudDexPrepare','cloudDexUpload','cloudDexDownload','cloudDexDelete'])assert.equal(await p.locator('#'+id).isDisabled(),true,id);
+  // Exercise the actual sync.js download callback on the full home page, not an injected stub.
+  for(const id of ['afSettingsRead','afSettingsSave'])assert.equal(await p.locator('#'+id).isDisabled(),true,id);
+  const values={heal:false,interval:1200};
+  // Firefox's buffer injection can dispatch an untrusted change; exercise the actual chooser with a disk file.
+  assert.equal(await p.locator('#afSettingsStatus').textContent(),'클라우드 연결 비활성 · 설정 JSON 편집/내보내기만 가능');
+  const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hub-home-settings-'));
+  try{
+   const fp=path.join(tmp,'settings.json');fs.writeFileSync(fp,JSON.stringify({schema:1,values}));
+   const [chooser]=await Promise.all([p.waitForEvent('filechooser',{timeout:5000}),p.locator('#afSettingsFile').click({timeout:5000})]);
+   await chooser.setFiles(fp);
+   await p.waitForFunction(()=>!document.getElementById('afSettingsExport').disabled);
+   assert.equal(await p.locator('#afSettingsStatus').textContent(),'설정 파일 확인 완료 · 서버에 저장하지 않았습니다.');
+  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+  const [settingsDownload]=await Promise.all([p.waitForEvent('download',{timeout:10000}),p.locator('#afSettingsExport').click()]);
+  assert.equal(await settingsDownload.failure(),null);
+  assert.equal(settingsDownload.suggestedFilename(),'pokerogue-af-settings-v1.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(await settingsDownload.path(),'utf8')),{schema:1,values});
+  assert.equal(await p.locator('#afSettingsStatus').textContent(),'AF 설정 JSON 내보내기');
+  for(const id of ['afSettingsRead','afSettingsSave'])assert.equal(await p.locator('#'+id).isDisabled(),true,id);
+  await p.locator('#afSettingsEditor').fill('{"schema":1,"values":{"running":true}}');
+  assert.equal(await p.locator('#afSettingsExport').isDisabled(),true);
   assert.deepEqual(await p.evaluate(k=>JSON.parse(localStorage.getItem(k)),key),record,'record retained before opening personal dex');
   const link=p.locator('a.personal-dex-link');assert.equal(await link.getAttribute('href'),'preview/v1.2/draft2.html');assert.equal(await link.getAttribute('target'),'_blank');
   const [q]=await Promise.all([ctx.waitForEvent('page',{timeout:10000}),link.click()]);q.on('pageerror',e=>errors.push(e.message));await q.waitForLoadState('load');assert.equal(q.url(),dex);assert.equal(await q.evaluate(()=>window.opener===null),true);
