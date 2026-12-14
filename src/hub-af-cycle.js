@@ -37,7 +37,7 @@
    let rx=feedback.channel(registration(current),()=>lease(current),now);
    const initial=authorized();check(initial.live.queued.includes(current.speciesId),'QUEUE');
    const guarded=fn=>{if(closed(phase))return null;try{const a=authorized();if(until!==null&&a.t>=until)return halt('TIMEOUT');return fn(a);}catch(e){return halt(e?.code??'ERROR');}};
-   const issue=(kind,data={})=>{command=Object.freeze({cycleId:binding.cycleId,sequence:++seq,kind,...data});setPhase(kind);};
+   const issue=(kind,data={},limit=deadline)=>{until=Math.min(lastClock+120000,deadline,limit);check(until>lastClock,'EXPIRED');command=Object.freeze({cycleId:binding.cycleId,sequence:++seq,kind,...data,expiresAt:until});setPhase(kind);};
    function receiveProgress(raw){return guarded(({live,t})=>{
      check(phase==='monitoring'&&live.queued.includes(current.speciesId),'STATE');
      const p=rx.receive(raw);
@@ -52,7 +52,7 @@
      const c=command;
      if(c.kind==='send')check(live.queueRevision===pending.queueRevision&&same(live.queued,pending.queued),'QUEUE_CHANGED');
      if(c.kind==='start')check(live.queued.includes(current.speciesId)&&live.queueRevision===pending.savedRevision,'QUEUE_CHANGED');
-     command=null;until=t+120000;
+     command=null; // Keep the original issuance deadline; dispatch cannot renew it.
      setPhase(c.kind==='capture'?'waitingSnapshot':c.kind==='send'?'waitingSave':'waitingStart');
      if(c.kind==='send'){pending.sentAt=t;pending.until=until;}
      return c;
@@ -68,7 +68,7 @@
      check(!proposalIds.has(parsed.proposalId),'REPLAY');proposalIds.add(parsed.proposalId);
      pending={proposalId:parsed.proposalId,speciesId:row.speciesId,queued:[...live.queued],queueRevision:live.queueRevision,snapshotId:row.snapshotId};
      until=null;issue('send',{proposalId:parsed.proposalId,speciesId:row.speciesId,raw:plan,snapshotId:row.snapshotId,
-       expectedQueued:Object.freeze([...pending.queued]),expectedQueueRevision:pending.queueRevision});
+       expectedQueued:Object.freeze([...pending.queued]),expectedQueueRevision:pending.queueRevision},row.expiresAt);
      return row;
    });}
    function acknowledgeSaved(reply){return guarded(({live,t})=>{

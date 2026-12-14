@@ -23,7 +23,7 @@ function setup(maxJobs=3){
  function save(cmd,mutate=x=>x){const parsed=ability.parse(cmd.raw,{catalog,now});assert.equal(parsed.items[0].speciesId,cmd.speciesId);assert.equal(cmd.expectedQueueRevision,String(rev));assert.deepEqual(cmd.expectedQueued,queued);
    const item=parsed.items[0],r=ability.preview(cmd.raw,{catalog,now,live:{owned:true,speciesId:item.speciesId,rootId:item.speciesId,speciesKey:item.speciesKey,target:catalog[item.speciesId].name,baseCost:item.baseCost,actualClassic:item.actualClassic,reductionStage:item.reductionStage,abilities:row(item.speciesId).abilities},items:queued.map(speciesId=>({speciesId})),seen:new Set(),ready:true});
    queued.push(r.job.speciesId);rev++;current={proposalId:parsed.proposalId,observationId:uid(++obs),speciesId:r.job.speciesId,savedAt:now};packetSeq=0;
-   return core.acknowledgeSaved(mutate({id:parsed.proposalId,receiver:binding.receiverId,until:now+120000,state:'saved',receipt:{...current}}));}
+   return core.acknowledgeSaved(mutate({id:parsed.proposalId,receiver:binding.receiverId,until:cmd.expiresAt,state:'saved',receipt:{...current}}));}
  function start(){const cmd=core.takeCommand();assert.equal(cmd.kind,'start');assert.equal(core.takeCommand(),null);schedulerObservationId=cmd.receipt.observationId;schedulerState='queued';return core.acknowledgeStart({observationId:schedulerObservationId,speciesId:cmd.speciesId,state:'queued'});}
  return {core,progress,capture,save,start,flags,queued,binding,snapshot,mutateQueue:()=>rev++,advance:n=>now+=n,clock:()=>now};
 }
@@ -48,4 +48,11 @@ test('P3 checkpoint는 새 연결의 표시 전용이며 재승인/재검증 없
  assert.throws(()=>cycle.inspectCheckpoint(raw,{deviceId:f.binding.deviceId,now:f.clock()+86400001}),/CHECKPOINT/);
  const changed=JSON.parse(raw);changed.completed=[142,142];assert.throws(()=>cycle.inspectCheckpoint(JSON.stringify(changed),{deviceId:f.binding.deviceId,now:f.clock()}),/CHECKPOINT/);
  f.core.stop();assert.equal(f.core.takeCommand(),null);
+});
+
+test('P2 명령 발급부터 만료: 미전송 명령, 지연 전송 및 지연 실행은 새 제한 시간을 받지 않음',()=>{
+ const a=setup();a.progress(7);a.advance(120000);assert.equal(a.core.takeCommand(),null);assert.equal(a.core.status().reason,'TIMEOUT');
+ const b=setup();b.progress(7);b.capture();b.advance(119000);const cmd=b.core.takeCommand();assert.equal(cmd.kind,'send');assert.equal(cmd.expiresAt,b.clock()+1000);b.advance(1000);assert.equal(b.core.tick(),null);assert.equal(b.core.status().reason,'TIMEOUT');assert.equal(b.core.takeCommand(),null);
+ const c=setup();c.progress(7);c.capture();c.advance(119000);const sent=c.core.takeCommand();assert.equal(c.save(sent).speciesId,4);c.advance(120000);assert.equal(c.core.takeCommand(),null);assert.equal(c.core.status().reason,'TIMEOUT');
+ const e=setup();e.progress(7);e.capture();e.advance(119000);const old=e.core.takeCommand();e.advance(1000);assert.equal(e.save(old),null);assert.equal(e.core.status().reason,'TIMEOUT');assert.equal(e.core.takeCommand(),null);
 });
