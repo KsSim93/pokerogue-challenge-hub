@@ -31,7 +31,7 @@
       r.observationId !== r.proposalId && natural(r.savedAt) &&
       r.savedAt >= pending.until-300000 && r.savedAt <= t, 'RECEIPT');
     const registration = {...r,state:'saved',sessionId:pending.sessionId,
-      deviceId:pending.deviceId,receiverId:pending.receiverId,goalKeys:pending.goalKeys};
+      deviceId:pending.deviceId,receiverId:pending.receiverId,goalKeys:pending.goalKeys,feedbackVersion:pending.feedbackVersion};
     const result = channel(registration,live,now);
     result.summary(); // Require fresh, independently verified agreement even at initial bind.
     return result;
@@ -50,10 +50,15 @@
     Object.freeze(ids);
     const since = registration.savedAt;
     check(natural(since), 'CLOCK');
+    const version = registration.feedbackVersion ?? 1;
+    check(version === 1 || version === 2, 'HEADER');
+    const allowedGoals = version === 2 ? ['ability0','ability1','hidden'] : goals;
     const required = registration.goalKeys;
-    check(Array.isArray(required) && required.length > 0 && required.length < goals.length &&
-      required.every(k => goals.includes(k) && k !== 'budget') &&
-      new Set(required).size === required.length, 'GOALS');
+    check(Array.isArray(required) && required.length > 0 &&
+      required.length <= (version === 2 ? 3 : goals.length-1) &&
+      required.every(k => allowedGoals.includes(k) && k !== 'budget') &&
+      new Set(required).size === required.length &&
+      (version === 1 || required.some(k=>k==='ability0'||k==='ability1')), 'GOALS');
     const keys = [...required];
     let last = null, restored = false;
     function authorized(local = false) {
@@ -68,7 +73,7 @@
     }
     function validate(p, t, restoring = false, historical = false) {
       check(exact(p,['format','version',...fields,'sequence','at','state','reason','elapsedMs','candy','need','goals']) &&
-        p.format === format && p.version === 1, 'HEADER');
+        p.format === format && p.version === version, 'HEADER');
       check(fields.every(k => p[k] === ids[k] || (historical && (k === 'sessionId' || k === 'receiverId'))), 'BINDING');
       check(natural(p.sequence) && p.sequence > 0 && natural(p.at) &&
         p.at >= since && p.at <= t && t - p.at < (restoring ? 86400000 : 300000), 'STALE');
@@ -78,7 +83,7 @@
         check(failures.includes(p.reason) && p.goals === null && p.candy === null && p.need === null, 'FAILURE');
       } else {
         check(p.reason === null && object(p.goals) && Object.keys(p.goals).length > 0 &&
-          Object.entries(p.goals).every(([k,v]) => goals.includes(k) && typeof v === 'boolean'), 'GOALS');
+          Object.entries(p.goals).every(([k,v]) => allowedGoals.includes(k) && typeof v === 'boolean'), 'GOALS');
         const expected = [...keys];
         if ('budget' in p.goals && keys.includes('passive') && keys.includes('cost')) expected.push('budget');
         check(exact(p.goals, expected), 'GOALS');
@@ -92,18 +97,18 @@
     // status is afQueueCheck output for the exact job. Missing observations are silent.
     function encode(sequence, elapsedMs, active, status, reason = null) {
       const at = authorized();
-      const p = {format,version:1,...ids,sequence,at,state:'failed',reason,
+      const p = {format,version,...ids,sequence,at,state:'failed',reason,
         elapsedMs,candy:null,need:null,goals:null};
       if (reason === null) {
         if (!status || status.trackOnly) return null;
         check(typeof active === 'boolean' && typeof status.complete === 'boolean' &&
-          Array.isArray(status.rows) && status.rows.length <= goals.length, 'STATUS');
+          Array.isArray(status.rows) && status.rows.length <= allowedGoals.length, 'STATUS');
         p.state = status.complete ? 'completed' : active ? 'active' : 'paused';
         p.candy = status.candy;
         p.need = status.need;
         p.goals = Object.create(null);
         for (const row of status.rows) {
-          check(goals.includes(row?.key) && !(row.key in p.goals), 'GOALS');
+          check(allowedGoals.includes(row?.key) && !(row.key in p.goals), 'GOALS');
           p.goals[row.key] = row.done;
         }
       } else check(status === null, 'FAILURE');
@@ -161,13 +166,14 @@
       const label = {active:'진행 중',paused:'일시정지',completed:'예약 목표 완료'}[last.state];
       const rows = Object.values(last.goals);
       const balance = last.need > 0 ? ' · 사탕 ' + (last.candy ?? '?') + '/' + last.need : '';
-      return prefix + label + ' · 충족 조건 ' + rows.filter(Boolean).length + '/' + rows.length + balance;
+      const ability = version === 2 ? ' · '+keys.map(k=>({ability0:'일반 1',ability1:'일반 2',hidden:'숨특'})[k]+(last.goals[k]?' 완료':' 미해금')).join(' / ') : '';
+      return prefix + label + ' · 충족 조건 ' + rows.filter(Boolean).length + '/' + rows.length + balance + ability;
     }
     // Only a fresh completion can unlock a suggestion. The trusted caller
     // supplies the current accepted draft.2 and the complete AF queue IDs.
     function recommendNext({raw,plan,goal,queued}) {
       const t=authorized();
-      if (restored || last?.state !== 'completed') return null;
+      if (version !== 1 || restored || last?.state !== 'completed') return null;
       check(typeof raw==='string' && raw.length<=2097152 && new TextEncoder().encode(raw).length<=2097152,'SIZE');
       let dex;
       try { dex=JSON.parse(raw); } catch { check(false,'JSON'); }
