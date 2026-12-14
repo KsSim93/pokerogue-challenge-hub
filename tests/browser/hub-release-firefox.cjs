@@ -24,9 +24,30 @@ async function run(browser,viewport){
   const importFile=async data=>{await el('file').setInputFiles({name:'dex.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});await p.waitForFunction(()=>document.getElementById('file').value===''&&!document.getElementById('queueProposalLoad').disabled);assert.match(await txt('status'),/구조 검증 성공/);};
   const download=async id=>{const [d]=await Promise.all([p.waitForEvent('download',{timeout:10000}),click(id)]);assert.equal(await d.failure(),null);return {filename:d.suggestedFilename(),raw:fs.readFileSync(await d.path(),'utf8')};};
   const storage=()=>p.evaluate(k=>localStorage.getItem(k),key);
+  if(viewport.width<=480){
+    const nav=p.locator('.hub-mobile-nav');
+    const dims=await nav.evaluate(e=>({position:getComputedStyle(e).position,overflow:getComputedStyle(e).overflowX,client:e.clientWidth,scroll:e.scrollWidth,links:Array.from(e.querySelectorAll('a')).filter(a=>a.getClientRects().length).map(a=>a.getBoundingClientRect().height)}));
+    assert.equal(dims.position,'sticky');assert.equal(dims.overflow,'auto');assert.ok(dims.scroll>dims.client);assert.ok(dims.links.every(h=>h>=44));
+    await nav.getByText('저장·복원',{exact:true}).click();
+    await p.waitForFunction(()=>location.hash==='#localDexPanel');
+    const rect=await p.evaluate(()=>({nav:document.querySelector('.hub-mobile-nav').getBoundingClientRect().bottom,target:document.getElementById('localDexPanel').getBoundingClientRect().top}));
+    assert.ok(rect.target>=rect.nav-1,'anchor hidden by sticky navigation');
+    await p.evaluate(()=>window.scrollTo(0,0));
+  }
   await p.evaluate(()=>localStorage.setItem('hub-release-fixture-sentinel','unchanged'));
   assert.equal(await el('result').isHidden(),true);assert.equal(await el('dexAutoOn').isDisabled(),true);
+  assert.equal(await p.locator('.hub-mobile-nav a[href="#queueProposalPanel"]').isVisible(),false);
   const first=missing(1,10);await importFile(first);assert.equal(await storage(),null);
+  assert.equal(await p.locator('.hub-mobile-nav a[href="#queueProposalPanel"]').isVisible(),true);
+  await p.locator('.hub-mobile-nav a[href="#queueProposalPanel"]').click();
+  await p.waitForFunction(()=>location.hash==='#queueProposalPanel');
+  assert.equal(await p.locator('.queue-status-box #queueDirectStatus').count(),1);
+  if(viewport.width<=480){
+    const rect=await p.evaluate(()=>({nav:document.querySelector('.hub-mobile-nav').getBoundingClientRect().bottom,target:document.getElementById('queueProposalPanel').getBoundingClientRect().top}));
+    assert.ok(rect.target>=rect.nav-1,'예약 영역이 고정 탐색에 가려지면 안 됨');
+    assert.ok(await el('queueProposalConsent').evaluate(e=>e.parentElement.getBoundingClientRect().height>=44));
+  }
+
   await el('queueProposalVersion').selectOption('2');
   for(const goal of ['passive','discount','hidden']){
    await el('queueProposalGoal').selectOption(goal);await click('queueProposalLoad');await el('queueProposalSpecies').selectOption('1');
@@ -34,6 +55,17 @@ async function run(browser,viewport){
    const d=await download('queueProposalExport'),q=JSON.parse(d.raw);
    assert.equal(d.filename,'hub-af-queue-plan-v2.json');assert.equal(q.version,2);assert.equal(q.snapshotId,first.snapshotId);assert.equal(q.items[0].goal,goal);assert.equal(q.items[0].priceSource,goal==='hidden'?'none':'reference');assert.equal(await el('queueProposalConsent').isChecked(),false);
   }
+  // v3 selection requires independently observed missing slots and new consent.
+  const ability=missing(5,10);ability.starters[0].abilities=[{slot:0,applicable:true,unlocked:false},{slot:1,applicable:true,unlocked:false},{slot:2,applicable:true,unlocked:false}];
+  await importFile(ability);await el('queueProposalVersion').selectOption('3');
+  assert.equal(await el('queueProposalLoad').isDisabled(),true);
+  await check('queueAbility0');await check('queueAbility1');await check('queueAbilityHidden');
+  await click('queueProposalLoad');await el('queueProposalSpecies').selectOption('1');
+  assert.equal(await el('queueProposalSend').isDisabled(),true);await check('queueProposalConsent');
+  const v3=await download('queueProposalExport'),p3=JSON.parse(v3.raw);
+  assert.equal(v3.filename,'hub-af-queue-plan-v3.json');assert.equal(p3.version,3);assert.equal(p3.items[0].normalMask,3);assert.equal(p3.items[0].hidden,true);assert.equal(await el('queueProposalConsent').isChecked(),false);
+  await el('queueAbility1').uncheck();assert.equal(await el('queueProposalExport').isDisabled(),true);
+  await el('queueProposalVersion').selectOption('2');await importFile(first);
   assert.equal(await storage(),null);await check('localDexConsent');await click('localDexSave');const saved=await storage();assert.ok(saved);assert.equal(JSON.parse(saved).payload,JSON.stringify(first));
   await check('historyConsent');await click('historyAdd');const second=missing(2,16);await importFile(second);await check('historyConsent');await click('historyAdd');assert.match(await txt('historyMeta'),/관측 2/);assert.match(await txt('historyMetrics'),/\+6/);assert.equal(await storage(),saved);
   const hist=await download('historyExport');assert.equal(hist.filename,'hub-dex-history.json');assert.ok(JSON.parse(hist.raw));
@@ -44,15 +76,22 @@ async function run(browser,viewport){
    document.addEventListener(api.EVENTS.ready,e=>ready=JSON.parse(e.detail));document.addEventListener(auto.EVENTS.ready,e=>autoReady=JSON.parse(e.detail));document.addEventListener(api.EVENTS.ack,e=>acks.push(JSON.parse(e.detail)));
    const emit=(type,data)=>document.dispatchEvent(new CustomEvent(type,{detail:JSON.stringify(data)}));
    emit(api.EVENTS.hello,{});const env=(s,id)=>({protocol:api.PROTOCOL,version:1,receiverId:ready.receiverId,requestId:id,snapshotId:s.snapshotId,senderSessionId:s.source.sessionId,sequence:s.source.sequence,payload:JSON.stringify(s)});
-   emit(api.EVENTS.request,env(first,uid1));document.getElementById('dexAutoOn').onclick?.({isTrusted:true});emit(auto.EVENTS.hello,{});
+   emit(api.EVENTS.request,env(first,uid1));document.getElementById('dexAutoOn').click();emit(auto.EVENTS.hello,{});
    const enabled=autoReady.enabled,disabled=document.getElementById('dexAutoOn').disabled;
    emit(auto.EVENTS.request,{consentId:consent,raw:JSON.stringify(env(next,uid2))});const retained=document.getElementById('cards').textContent;
-   emit(api.EVENTS.request,env(next,uid2));return {enabled,disabled,retained,acks:acks.map(x=>x.status)};
-  },{first:missing(3,19),next:missing(4,27),uid1:uid(21003),uid2:uid(21004),consent:uid(99)});
-  assert.deepEqual(received.acks,['PREVIEW_APPLIED','NOT_ARMED','PREVIEW_APPLIED']);assert.equal(received.enabled,false);assert.equal(received.disabled,true);assert.match(received.retained,/19/);assert.match(await txt('cards'),/27/);assert.equal(await storage(),saved);
+   window.sendNext=()=>{emit(auto.EVENTS.hello,{});emit(auto.EVENTS.request,{consentId:autoReady.consentId,raw:JSON.stringify(env(next,uid2))});return acks.at(-1).status;};return {enabled,disabled,retained,acks:acks.map(x=>x.status)};
+  },{first:fixture(3,19),next:fixture(4,27),uid1:uid(21003),uid2:uid(21004),consent:uid(99)});
+  assert.deepEqual(received.acks,['PREVIEW_APPLIED','NOT_ARMED']);assert.equal(received.enabled,false);assert.equal(received.disabled,false);assert.match(received.retained,/19/);
+  await click('autoCopyEnable');await click('dexAutoOn');
+  assert.equal(await p.evaluate(()=>window.sendNext()),'PREVIEW_APPLIED');
+  await click('dexAutoOff');assert.equal(await el('dexAutoOff').isDisabled(),true);
+  assert.match(await txt('cards'),/27/);assert.equal(await storage(),saved);
+  await p.reload();assert.match(await txt('cards'),/27/);assert.match(await txt('autoCopyStatus'),/자동 복원 완료/);
+  assert.equal(await el('dexBridgeOff').isDisabled(),true);await click('autoCopyRemove');await p.reload();
+  assert.equal(await el('result').isHidden(),true);assert.equal(await storage(),saved);
   assert.equal(await p.evaluate(()=>localStorage.getItem('hub-release-fixture-sentinel')),'unchanged');
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected.filter(x=>!x.endsWith('/favicon.ico')),[]);
-  console.log('PASS Firefox release gate + manual bridge + v2 files + explicit archive/history '+viewport.width+'x'+viewport.height);
+  console.log('PASS Firefox consent + automatic bridge + v2 files + explicit archive/history '+viewport.width+'x'+viewport.height);
  }finally{await ctx.close();}
 }
-(async()=>{const b=await firefox.launch({headless:true});try{console.log('Firefox '+b.version());for(const v of [{width:390,height:844},{width:1280,height:800}])await run(b,v);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const b=await firefox.launch({headless:true});try{console.log('Firefox '+b.version());for(const v of [{width:320,height:640},{width:390,height:844},{width:1280,height:800}])await run(b,v);await require('./hub-af-feedback-firefox.cjs')(b);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

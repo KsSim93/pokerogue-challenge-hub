@@ -23,7 +23,7 @@ async function mockSuite(html,TextEncoder,afApi=null){
   dispatchEvent(e){for(const f of this.listeners[e.type]??[])f(e);return true}
   scrollIntoView(){}
  }
- function boot(address=url,secure=true,shared=new Map(),faults={},testAuto=false){
+ function boot(address=url,secure=true,shared=new Map(),faults={}){
  const els={},body=html.slice(0,html.indexOf('<script'));
  for(const m of body.matchAll(/<(\w+)[^>]*\bid="([^"]+)"[^>]*>/g)){
    const x=els[m[2]]=new El(m[1],m[2]);x.hidden=/\bhidden\b/.test(m[0].replace(/id="[^"]+"/,''));x.disabled=/\bdisabled\b/.test(m[0]);x.checked=/\bchecked\b/.test(m[0]);const v=m[0].match(/\bvalue="([^"]*)"/);if(v)x.value=v[1];
@@ -42,7 +42,7 @@ async function mockSuite(html,TextEncoder,afApi=null){
  win.setTimeout=fn=>{fn();return 1};let timerFn=null;win.setInterval=f=>{timerFn=f;return 1};win.clearInterval=()=>{timerFn=null};
  doc.body=new El('body');doc.body.appendChild=el=>doc.body.append(el);
  const make=doc.createElement;doc.createElement=t=>{const e=make(t);if(t==='a'){e.click=()=>downloads.push({href:e.href,filename:e.download,payload:exported});e.remove=()=>{doc.body.childNodes=doc.body.childNodes.filter(x=>x!==e)}}return e};
- for(const s of scripts.filter(s=>!s[1].includes('application/json'))){const source=testAuto?s[2].replace('const AUTOMATIC_RECEIPT_ENABLED=false;','const AUTOMATIC_RECEIPT_ENABLED=true;'):s[2];new Function('window','globalThis','document','TextEncoder','Date',source)(win,win,doc,TextEncoder,TestDate);}
+ for(const s of scripts.filter(s=>!s[1].includes('application/json'))){const source=s[2];new Function('window','globalThis','document','TextEncoder','Date',source)(win,win,doc,TextEncoder,TestDate);}
  const api=win.HubAfDexBridge,events=api.EVENTS,ready=[],acks=[];
  doc.addEventListener(events.ready,e=>ready.push(JSON.parse(e.detail)));doc.addEventListener(events.ack,e=>acks.push(JSON.parse(e.detail)));
  const emit=(name,data)=>doc.dispatchEvent(new win.CustomEvent(name,{detail:typeof data==='string'?data:JSON.stringify(data)}));
@@ -60,8 +60,8 @@ async function mockSuite(html,TextEncoder,afApi=null){
  return {els,doc,win,api,ready,acks,hello,click,arm,env,send,rawSend,shared,faults,downloads,revoked,autoHello,autoSend,emit,advance,hasTimer:()=>timerFn!==null};
  }
  const status=(a,s)=>{eq(a?.status,s);eq(a.cloudCommitted,false)};
- if(scripts.some(s=>s[2].includes('const AUTOMATIC_RECEIPT_ENABLED=false;'))){
- test('release gate blocks auto with manual receipt and URL override attempts',()=>{for(const address of [url,url+'&auto=true']){const b=boot(address);for(const environmentId of ['authorized-local','pokerogue-web']){const p=fixture();p.source.environmentId=environmentId;b.click('dexBridgeOff');b.arm();status(b.send(p),'PREVIEW_APPLIED');eq(b.els.dexAutoOn.disabled,true);b.click('dexAutoOn');eq(b.autoHello().enabled,false);eq(b.els.dexAutoStatus.textContent.includes('통합 배포 제한'),true);const next=fixture(2,88);next.source.environmentId=environmentId;status(b.autoSend(next,uid(77)),'NOT_ARMED');eq(b.els.cards.textContent.includes('39'),true);status(b.send(next),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('88'),true);eq(b.shared.size,0)}}});
+ {
+ test('manual receipt and URL parameters alone never authorize automatic receipt',()=>{for(const address of [url,url+'&auto=true']){const b=boot(address);for(const environmentId of ['authorized-local','pokerogue-web']){const p=fixture();p.source.environmentId=environmentId;b.click('dexBridgeOff');b.arm();status(b.send(p),'PREVIEW_APPLIED');eq(b.els.dexAutoOn.disabled,false);eq(b.autoHello().enabled,false);const next=fixture(2,88);next.source.environmentId=environmentId;status(b.autoSend(next,uid(77)),'NOT_ARMED');eq(b.els.cards.textContent.includes('39'),true);status(b.send(next),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('88'),true);eq(b.shared.size,0)}}});
  }
  test('initial off and hello ready',()=>{const b=boot();eq(b.hello().enabled,false);eq(b.els.dexBridgeOn.disabled,false);eq(b.els.dexBridgeOff.disabled,true);eq(b.els.result.hidden,true);eq(b.els.file.disabled,false)});
  test('wrong URL and no crypto keep manual path',()=>{for(const b of [boot(url.replace('draft2.html','index.html')),boot(url,false)]){eq(b.els.dexBridgeOn.disabled,true);eq(b.hello(),undefined);b.els.paste.value=JSON.stringify(fixture());b.click('parse');eq(b.els.result.hidden,false)}});
@@ -94,6 +94,36 @@ async function mockSuite(html,TextEncoder,afApi=null){
  const paste=(b,p=fixture())=>{b.els.paste.value=JSON.stringify(p);b.click('parse')};
  const save=(b,replace=false)=>{check(b,'localDexConsent');if(replace)check(b,'localDexReplace');b.click('localDexSave')};
  const stored=b=>JSON.parse(b.shared.get(KEY));
+ const AUTO='pokerogue.challenge.hub.draft2.autosave.v1';
+ function withAutoCopy(){
+   const b=boot();b.arm();b.send(fixture());b.click('dexAutoOn');b.click('autoCopyEnable');
+   eq(b.shared.has(AUTO),true);return b;
+ }
+ test('automatic copy requires real approval and AF data',()=>{
+   const b=boot();paste(b);b.click('autoCopyEnable');b.arm();b.send(fixture());b.click('autoCopyEnable',false);eq(b.shared.size,0);
+ });
+ test('automatic receipt persists separately and reload never arms bridge',()=>{
+   const b=withAutoCopy();save(b);const manual=b.shared.get(KEY);
+   status(b.autoSend(fixture(2,87)),'PREVIEW_APPLIED');eq(b.shared.get(KEY),manual);
+   const c=boot(url,true,b.shared);eq(c.els.cards.textContent.includes('87'),true);eq(c.hello().enabled,false);
+   c.click('autoCopyRemove');eq(c.shared.has(AUTO),false);eq(c.shared.get(KEY),manual);eq(boot(url,true,c.shared).els.result.hidden,true);
+ });
+ test('automatic copy cannot cross AF sessions',()=>{
+   const b=withAutoCopy(),old=b.shared.get(AUTO);b.click('dexBridgeOff');b.arm();
+   const p=fixture(2,49),q=fixture(3,88);p.source.sessionId=q.source.sessionId=uid(315);
+   status(b.send(p),'PREVIEW_APPLIED');b.click('dexAutoOn');status(b.autoSend(q),'PREVIEW_APPLIED');
+   eq(b.shared.get(AUTO),old);eq(b.els.autoCopyStatus.textContent.includes('중단'),true);
+ });
+ test('quota failure keeps received preview and last valid copy',()=>{
+   const b=withAutoCopy(),old=b.shared.get(AUTO);b.faults.write=true;
+   status(b.autoSend(fixture(2,89)),'PREVIEW_APPLIED');eq(b.shared.get(AUTO),old);eq(b.els.cards.textContent.includes('89'),true);
+ });
+ test('concurrent changes prevent stale delete and overwrite',()=>{
+   const b=withAutoCopy();b.shared.set(AUTO,'changed');b.autoSend(fixture(2,88));b.click('autoCopyRemove');eq(b.shared.get(AUTO),'changed');
+ });
+ test('damaged automatic copy can be cleared without restoring',()=>{
+   const b=boot(url,true,new Map([[AUTO,'broken']]));eq(b.els.result.hidden,true);b.click('autoCopyRemove');eq(b.shared.size,0);
+ });
  test('initial state and no implicit persistence',()=>{const b=boot();eq(b.els.localDexSave.disabled,true);eq(b.els.localDexRestore.disabled,true);paste(b);eq(b.shared.size,0);eq(b.els.localDexConsent.disabled,false);eq(b.els.localDexSave.disabled,true)});
  test('explicit trusted save only',()=>{const b=boot();paste(b);b.click('localDexSave');eq(b.shared.size,0);check(b,'localDexConsent');b.click('localDexSave',false);eq(b.shared.size,0);b.click('localDexSave');eq(stored(b).origin,'file');eq(stored(b).payload,JSON.stringify(fixture()));eq(b.els.localDexConsent.checked,false)});
  test('new receiver receipt does not overwrite or inherit consent',()=>{const b=boot();b.arm();status(b.send(fixture()),'PREVIEW_APPLIED');save(b);const old=b.shared.get(KEY);check(b,'localDexConsent');check(b,'localDexReplace');status(b.send(fixture(2,66)),'PREVIEW_APPLIED');eq(b.shared.get(KEY),old);eq(b.els.localDexConsent.checked,false);eq(b.els.localDexReplace.checked,false);eq(b.els.localDexSave.disabled,true);save(b,true);eq(JSON.parse(stored(b).payload).starters[0].candy,66);eq(stored(b).origin,'af')});
@@ -135,12 +165,11 @@ async function mockSuite(html,TextEncoder,afApi=null){
  test('pagehide clears memory history, leaves saved archive',()=>{const b=boot();paste(b,cp());add(b);check(b,'localDexConsent');b.click('localDexSave');const old=b.shared.get('pokerogue.challenge.hub.draft2.local.v1');b.win.dispatchEvent({type:'pagehide'});eq(b.els.historyMeta.textContent.includes('관측 0 /'),true);eq(b.shared.get('pokerogue.challenge.hub.draft2.local.v1'),old)});
  }
  if(scripts.some(s=>s[2].includes('HUB v1.2.2 auto-consent adapter'))){
- const bootAuto=()=>boot(url,true,new Map(),{},true);
  const local=(seq=1,candy=39)=>{const p=fixture(seq,candy);p.source.environmentId='authorized-local';return p};
- const approved=()=>{const b=bootAuto();b.arm();status(b.send(local()),'PREVIEW_APPLIED');b.click('dexAutoOn');eq(b.autoHello().enabled,true);return b};
- test('automatic approval only after local manual receipt and trusted click',()=>{const b=bootAuto();eq(b.els.dexAutoOn.disabled,true);b.arm();b.send(local());eq(b.els.dexAutoOn.disabled,false);b.click('dexAutoOn',false);eq(b.autoHello().enabled,false);b.click('dexAutoOn');eq(b.autoHello().enabled,true);eq(b.els.dexAutoOff.disabled,false)});
- test('web needs explicit trusted approval and accepts auto',()=>{const b=bootAuto();b.arm();status(b.send(fixture()),'PREVIEW_APPLIED');eq(b.autoHello().enabled,false);b.click('dexAutoOn',false);eq(b.autoHello().enabled,false);b.click('dexAutoOn');eq(b.autoHello().environmentId,'pokerogue-web');status(b.autoSend(fixture(2,88)),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('88'),true)});
- test('unsupported environment cannot auto approve but manual works',()=>{const b=bootAuto(),p=fixture();p.source.environmentId='unknown-env';b.arm();status(b.send(p),'PREVIEW_APPLIED');b.click('dexAutoOn');eq(b.autoHello().enabled,false);eq(b.els.dexAutoOn.disabled,true)});
+ const approved=()=>{const b=boot();b.arm();status(b.send(local()),'PREVIEW_APPLIED');b.click('dexAutoOn');eq(b.autoHello().enabled,true);return b};
+ test('automatic approval only after local manual receipt and trusted click',()=>{const b=boot();eq(b.els.dexAutoOn.disabled,true);b.arm();b.send(local());eq(b.els.dexAutoOn.disabled,false);b.click('dexAutoOn',false);eq(b.autoHello().enabled,false);b.click('dexAutoOn');eq(b.autoHello().enabled,true);eq(b.els.dexAutoOff.disabled,false)});
+ test('web needs explicit trusted approval and accepts auto',()=>{const b=boot();b.arm();status(b.send(fixture()),'PREVIEW_APPLIED');eq(b.autoHello().enabled,false);b.click('dexAutoOn',false);eq(b.autoHello().enabled,false);b.click('dexAutoOn');eq(b.autoHello().environmentId,'pokerogue-web');status(b.autoSend(fixture(2,88)),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('88'),true)});
+ test('unsupported environment cannot auto approve but manual works',()=>{const b=boot(),p=fixture();p.source.environmentId='unknown-env';b.arm();status(b.send(p),'PREVIEW_APPLIED');b.click('dexAutoOn');eq(b.autoHello().enabled,false);eq(b.els.dexAutoOn.disabled,true)});
  test('auto preserves recommendations, filters, search and baseline',()=>{const b=approved();b.els.farmGoal.value='discount';b.els.farmGoal.onchange();b.els.farmReference.checked=true;b.els.farmReference.onchange();b.els.search.value='#1';b.els.search.dispatchEvent({type:'input'});b.els.sort.value='candy-desc';b.els.sort.dispatchEvent({type:'change'});b.click('baselineSet');const before=b.els.baselineStatus.textContent;status(b.autoSend(local(2,70)),'PREVIEW_APPLIED');eq(b.els.farmGoal.value,'discount');eq(b.els.farmReference.checked,true);eq(b.els.search.value,'#1');eq(b.els.sort.value,'candy-desc');eq(b.els.baselineStatus.textContent,before);eq(b.els.cards.textContent.includes('70'),true)});
  test('auto protects party selection and retains DOM',()=>{const b=approved();const c=b.els.cards.childNodes[0].childNodes.find(n=>n?.tag==='button');c.onclick();const party=b.els.partyMembers.childNodes[0];status(b.autoSend(local(2,80)),'APPLY_FAILED');eq(b.els.partyMembers.childNodes[0],party);eq(b.els.cards.textContent.includes('39'),true);eq(b.autoHello().enabled,false);eq(b.hello().enabled,true);eq(b.els.dexAutoStatus.textContent.includes('편성·기록 보호'),true)});
  test('auto protects unapplied exclusion text and record consent',()=>{for(const id of ['usedSpecies','recordsConsent','challengeType','partyFit']){const b=approved();if(id==='usedSpecies')b.els[id].value='이상해씨';else if(id==='challengeType')b.els[id].value='grass';else b.els[id].checked=true;status(b.autoSend(local(2,88)),'APPLY_FAILED');eq(b.autoHello().enabled,false);eq(b.els.cards.textContent.includes('39'),true)}});
@@ -152,16 +181,15 @@ async function mockSuite(html,TextEncoder,afApi=null){
  }
 
  if(scripts.some(s=>s[2].includes('HUB v1.2.2 auto-consent adapter'))&&scripts.some(s=>s[2].includes('Explicit bounded observation history'))){
- const bootAuto=()=>boot(url,true,new Map(),{},true);
  const check=(b,id)=>{b.els[id].checked=true;b.els[id].onchange?.()};
  const local=(n,c)=>{const p=fixture(n,c);p.source.environmentId='authorized-local';p.capturedAt=new Date(fixed-600000+n*1000).toISOString();return p};
- const approved=()=>{const b=bootAuto();b.arm();status(b.send(local(1,39)),'PREVIEW_APPLIED');b.click('dexAutoOn');eq(b.autoHello().enabled,true);return b};
+ const approved=()=>{const b=boot();b.arm();status(b.send(local(1,39)),'PREVIEW_APPLIED');b.click('dexAutoOn');eq(b.autoHello().enabled,true);return b};
  test('auto receipt resets write and history approvals, never auto persists',()=>{const b=approved();check(b,'localDexConsent');b.click('localDexSave');check(b,'historyConsent');b.click('historyAdd');const old=b.shared.get('pokerogue.challenge.hub.draft2.local.v1');check(b,'localDexConsent');check(b,'localDexReplace');check(b,'historyConsent');status(b.autoSend(local(2,55)),'PREVIEW_APPLIED');eq(b.shared.get('pokerogue.challenge.hub.draft2.local.v1'),old);eq(b.els.historyMeta.textContent.includes('관측 1 /'),true);for(const id of ['localDexConsent','localDexReplace','historyConsent'])eq(b.els[id].checked,false);b.click('localDexExport');eq(JSON.parse(b.downloads.at(-1).payload).starters[0].candy,55);check(b,'historyConsent');b.click('historyAdd');eq(b.els.historyMetrics.textContent.includes('+16'),true)});
  test('auto failure retains save candidate and history',()=>{const b=approved();check(b,'historyConsent');b.click('historyAdd');b.els.usedSpecies.value='이상해씨';status(b.autoSend(local(2,77)),'APPLY_FAILED');b.click('localDexExport');eq(JSON.parse(b.downloads.at(-1).payload).starters[0].candy,39);eq(b.els.historyMeta.textContent.includes('관측 1 /'),true)});
  test('restore never re-arms auto and keeps history',()=>{const b=approved();check(b,'localDexConsent');b.click('localDexSave');check(b,'historyConsent');b.click('historyAdd');b.click('clear');b.arm();b.click('localDexRestore');eq(b.hello().enabled,false);eq(b.autoHello().enabled,false);eq(b.els.historyMeta.textContent.includes('관측 1 /'),true);eq(b.els.localDexCurrent.textContent.includes('저장본 복원'),true)});
  test('pagehide clears history and timer while archive persists',()=>{const b=approved();check(b,'localDexConsent');b.click('localDexSave');check(b,'historyConsent');b.click('historyAdd');const raw=b.shared.get('pokerogue.challenge.hub.draft2.local.v1');b.win.dispatchEvent({type:'pagehide'});eq(b.hasTimer(),false);eq(b.autoHello().enabled,false);eq(b.shared.get('pokerogue.challenge.hub.draft2.local.v1'),raw);eq(b.els.historyMeta.textContent.includes('관측 0 /'),true);b.win.dispatchEvent({type:'pageshow',persisted:true});eq(b.hasTimer(),true);eq(b.els.localDexRestore.disabled,false)});
  }
- if(afApi)test('actual AF independent GM transport to HUB DOM mock',()=>{const b=bootAuto(),ready=b.arm(),map=new Map();let now=fixed,n=50000;const store={get:k=>map.get(k),set:(k,v)=>map.set(k,v),del:k=>map.delete(k)},t=afApi.afDexBridgeTransport(store,()=>now,()=>uid(n++)),tab=uid(99);eq(t.renew(tab,ready.receiverId),true);const p=fixture(),q=t.enqueue(ready.receiverId,p.source.sessionId,p.source.sequence,p);const rx=t.receiver(tab,(raw)=>b.rawSend(raw),()=>{});eq(rx.step(ready.receiverId),true);status(t.consumeAck(q),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('39'),true);const p2=fixture(2,66),q2=t.enqueue(ready.receiverId,p2.source.sessionId,p2.source.sequence,p2);eq(rx.step(ready.receiverId),true);status(t.consumeAck(q2),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('66'),true);eq([...map.keys()].length,1);t.release(tab,ready.receiverId);eq([...map.keys()].length,0)});
+ if(afApi)test('actual AF independent GM transport to HUB DOM mock',()=>{const b=boot(),ready=b.arm(),map=new Map();let now=fixed,n=50000;const store={get:k=>map.get(k),set:(k,v)=>map.set(k,v),del:k=>map.delete(k)},t=afApi.afDexBridgeTransport(store,()=>now,()=>uid(n++)),tab=uid(99);eq(t.renew(tab,ready.receiverId),true);const p=fixture(),q=t.enqueue(ready.receiverId,p.source.sessionId,p.source.sequence,p);const rx=t.receiver(tab,(raw)=>b.rawSend(raw),()=>{});eq(rx.step(ready.receiverId),true);status(t.consumeAck(q),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('39'),true);const p2=fixture(2,66),q2=t.enqueue(ready.receiverId,p2.source.sessionId,p2.source.sequence,p2);eq(rx.step(ready.receiverId),true);status(t.consumeAck(q2),'PREVIEW_APPLIED');eq(b.els.cards.textContent.includes('66'),true);eq([...map.keys()].length,1);t.release(tab,ready.receiverId);eq([...map.keys()].length,0)});
 
  if(scripts.some(s=>s[2].includes('Draft queue proposal only:'))){
  const qp=()=>{const p=fixture();p.starters[0].passive.requiredCandy=45;p.starters[0].cost.nextReductionCandy=50;return p};
@@ -178,6 +206,13 @@ async function mockSuite(html,TextEncoder,afApi=null){
  if(scripts.some(s=>s[2].includes('Separate v2 manual plan:'))){
  const v2=()=>{const p=fixture(1,10);p.starters[0].speciesKey=null;p.dexSpecies[0].speciesKey=null;p.starters[0].abilities=[0,1,2].map(slot=>({slot,applicable:true,unlocked:false}));return p};
  const mode=(b,v)=>{b.els.queueProposalVersion.value=v;b.els.queueProposalVersion.onchange()};
+ test('direct v2 requires live receipt, consent and a real click; never downloads',()=>{
+   const b=boot(),sent=[];b.doc.addEventListener('pokerogue-hub:queue:send:v2',e=>sent.push(JSON.parse(e.detail)));
+   pasteQ(b,v2());mode(b,'2');selectQ(b);consentQ(b);b.click('queueProposalSend');eq(sent.length,0);
+   b.arm();const p=v2();status(b.send(p),'PREVIEW_APPLIED');mode(b,'2');selectQ(b);b.click('queueProposalSend');eq(sent.length,0);
+   consentQ(b);b.click('queueProposalSend',false);eq(sent.length,0);b.click('queueProposalSend');b.click('queueProposalSend');
+   eq(sent.length,1);eq(sent[0].version,2);eq(sent[0].snapshotId,p.snapshotId);eq(b.downloads.length,0);
+ });
  test('v2 explicit mode reference file and v1 unchanged',()=>{const b=boot();pasteQ(b,v2());eq(b.els.queueProposalVersion.value,'1');b.click('queueProposalLoad');eq(b.els.queueProposalSpecies.disabled,true);mode(b,'2');eq(b.els.queuePlanWarning.hidden,false);selectQ(b);eq(b.els.queueProposalDetail.textContent.includes('참고 필요 사탕 35'),true);consentQ(b);b.click('queueProposalExport',false);eq(b.downloads.length,0);b.click('queueProposalExport');eq(b.downloads.length,1);const d=b.downloads[0],p=JSON.parse(d.payload);eq(p.version,2);eq(p.items[0].priceSource,'reference');eq(d.filename,'hub-af-queue-plan-v2.json');eq(b.shared.size,0)});
  test('v2 mode switch invalidates selection and consent',()=>{const b=boot();pasteQ(b,v2());mode(b,'2');selectQ(b);consentQ(b);mode(b,'1');eq(b.els.queuePlanWarning.hidden,true);eq(b.els.queueProposalConsent.checked,false);eq(b.els.queueProposalExport.disabled,true);b.click('queueProposalExport');eq(b.downloads.length,0)});
  test('v2 hidden and snapshot refresh reset',()=>{const b=boot();pasteQ(b,v2());mode(b,'2');selectQ(b,'hidden');consentQ(b);b.click('queueProposalExport');eq(JSON.parse(b.downloads[0].payload).items[0].priceSource,'none');selectQ(b,'discount');consentQ(b);pasteQ(b,v2());eq(b.els.queueProposalExport.disabled,true);eq(b.els.queueProposalConsent.checked,false)});

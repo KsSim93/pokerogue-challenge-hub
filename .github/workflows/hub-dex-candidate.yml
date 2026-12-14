@@ -30,6 +30,7 @@ jobs:
             node "$test"
             echo "::endgroup::"
           done
+      # AF 소스 교차 시험은 비공개 AF 저장소 CI에서 이 공개 HUB 후보를 가져와 수행한다.
   rules:
     runs-on: ubuntu-latest
     timeout-minutes: 15
