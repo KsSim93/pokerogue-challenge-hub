@@ -7,7 +7,7 @@ function mount({doc,win,api,enabled,session,createController,download}){
  let loaded=null,observed=false,busy=false,epoch=0,bound=null;
  const labels={interval:'실행 간격(ms)',hours:'실행 시간(h)',maxWave:'최대 층',heal:'회복',revive:'부활',autoSwitch:'자동 교체',collect:'수집',natureMode:'성격 모드',protectRare:'희귀 보호',rotate:'로테이션',mystery:'미스터리',biomeMode:'바이옴'};
  const editor=$('afSettingsEditor'),file=$('afSettingsFile'),consent=$('afSettingsConsent');
- function current(){const x=session();return x&&{uid:x.uid,epoch:x.epoch,projectId:x.projectId};}
+ function current(){const x=session();return x?{uid:x.uid,epoch:x.epoch,projectId:x.projectId}:null;}
  const sameSession=(a,b)=>!!a&&!!b&&a.uid===b.uid&&a.epoch===b.epoch&&a.projectId===b.projectId;
  function refresh(){
   let valid=false,draft=null;try{draft=api.decodeLocal(editor.value);valid=true}catch{}
@@ -24,9 +24,23 @@ function mount({doc,win,api,enabled,session,createController,download}){
  function show(raw){const values=api.decodeLocal(raw);editor.value=JSON.stringify({schema:1,values},null,2);preview();return values;}
  function preview(){consent.checked=false;try{const v=api.decodeLocal(editor.value);$('afSettingsPreview').textContent=Object.entries(v).map(([k,x])=>labels[k]+': '+String(x)).join('\n');}catch{$('afSettingsPreview').textContent='유효한 설정 JSON 필요';}refresh();}
  editor.addEventListener('input',preview);consent.onchange=refresh;
- file.onchange=async e=>{if(!e.isTrusted||busy)return;const n=++epoch;busy=true;consent.checked=false;editor.value='';preview();
-  try{const f=file.files?.[0];if(!f||file.files.length!==1||f.size<1||f.size>8192)throw Error('SIZE');const raw=await f.text();if(n!==epoch)return;show(raw);note('설정 파일 확인 완료 · 서버에 저장하지 않았습니다.');}
-  catch{if(n===epoch){editor.value='';preview();note('파일 확인 실패 · 서버 설정 변경 없음');}}finally{if(n===epoch){file.value='';busy=false;refresh();}}};
+ file.onchange=async e=>{
+  if(!e.isTrusted||busy)return;
+  const n=++epoch,identity=current(),draft=editor.value,stillCurrent=()=>n===epoch&&((identity===null&&current()===null)||sameSession(identity,current()));
+  busy=true;consent.checked=false;refresh();
+  try{
+   const f=file.files?.[0];if(!f||file.files.length!==1||f.size<1||f.size>8192)throw Error('SIZE');
+   const raw=await f.text();if(n!==epoch)return;
+   if(!stillCurrent())return reset('계정 변경 · 다시 조회 필요');
+   const values=api.decodeLocal(raw),next=JSON.stringify({schema:1,values},null,2);
+   if(editor.value!==draft){note('편집 내용 변경 · 가져오기 취소 · 기존 내용 유지');return;}
+   if(draft.trim()&&draft!==next&&!win.confirm('편집창의 현재 설정을 가져온 파일로 교체할까요? AF 실제 설정에는 적용하지 않습니다.')){note('파일 가져오기 취소 · 기존 편집 내용 유지');return;}
+   if(n!==epoch)return;if(!stillCurrent())return reset('계정 변경 · 다시 조회 필요');
+   if(editor.value!==draft){note('편집 내용 변경 · 가져오기 취소 · 기존 내용 유지');return;}
+   show(next);note('설정 파일 확인 완료 · 서버에 저장하지 않았습니다.');
+  }catch{if(n===epoch){if(!stillCurrent())return reset('계정 변경 · 다시 조회 필요');note('파일 확인 실패 · 기존 편집 내용 및 서버 설정 유지');}}
+  finally{if(n===epoch){if(!stillCurrent())reset('계정 변경 · 다시 조회 필요');else{file.value='';busy=false;refresh();}}}
+ };
  $('afSettingsExport').onclick=e=>{if(!e.isTrusted||busy)return;try{const values=api.decodeLocal(editor.value);download(JSON.stringify({schema:1,values},null,2),'pokerogue-af-settings-v1.json');note('AF 설정 JSON 내보내기');}catch{note('유효한 설정 파일 필요');}};
  $('afSettingsLoadRemote').onclick=e=>{
   if(!e.isTrusted||$('afSettingsLoadRemote').disabled||busy||!loaded||!sameSession(bound,current()))return;

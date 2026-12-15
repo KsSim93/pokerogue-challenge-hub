@@ -14,6 +14,23 @@ const markup=html.slice(html.indexOf('<div class="panel" id="afSettingsPanel">')
  await p.waitForFunction(()=>!document.getElementById('afSettingsExport').disabled);
  assert.equal(await p.locator('#afSettingsRead').isDisabled(),true);assert.equal(await p.locator('#afSettingsSave').isDisabled(),true);
  await p.locator('#afSettingsExport').click();assert.deepEqual(await p.evaluate(()=>JSON.parse(exports[0].raw).values),{heal:false,interval:1200});assert.equal(await p.evaluate(()=>calls),0);
+ const imported=await p.locator('#afSettingsEditor').inputValue();
+ const tmp2=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hub-settings-preserve-'));
+ try{
+  async function importFile(name,raw,confirm){
+   const fp=path.join(tmp2,name);fs.writeFileSync(fp,raw);
+   if(confirm!==undefined)p.once('dialog',d=>confirm?d.accept():d.dismiss());
+   const [ch]=await Promise.all([p.waitForEvent('filechooser',{timeout:5000}),file.click({timeout:5000})]);await ch.setFiles(fp);
+   await p.waitForFunction(()=>!document.getElementById('afSettingsFile').disabled&&!document.getElementById('afSettingsFile').value);
+  }
+  await importFile('bad.json','{"schema":1,"values":{"running":true}}');
+  assert.equal(await p.locator('#afSettingsEditor').inputValue(),imported);assert.equal(await p.locator('#afSettingsExport').isDisabled(),false);
+  await importFile('cancel.json','{"schema":1,"values":{"heal":true}}',false);
+  assert.equal(await p.locator('#afSettingsEditor').inputValue(),imported);
+  await importFile('accept.json','{"schema":1,"values":{"heal":true}}',true);
+  assert.deepEqual(JSON.parse(await p.locator('#afSettingsEditor').inputValue()).values,{heal:true});
+  assert.equal(await p.evaluate(()=>calls),0);
+ }finally{fs.rmSync(tmp2,{recursive:true,force:true});}
  await p.locator('#afSettingsEditor').fill('{"schema":1,"values":{"running":true}}');assert.equal(await p.locator('#afSettingsExport').isDisabled(),true);
  console.log('PASS actual HUB settings panel, file input, JSON edit, export and disabled cloud gate');await ctx.close();
  const q=await browser.newPage({viewport:{width:390,height:844}});await q.setContent(markup);
