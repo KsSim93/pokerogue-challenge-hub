@@ -32,12 +32,13 @@ function differences(local,remote){
 }
 // An explicitly selected AF export is a file observation, not an account/device proof.
  // Show absence distinctly from defaults; no baseline or write authorization is created.
- function compareAfExport(raw,{editor=null,remote=null}={}){
+ function compareAfExport(raw,{editor=null,remote=null,remoteObserved=remote!==null}={}){
   const af=decodeLocal(raw),e=editor===null?null:values(editor),r=remote===null?null:values(remote);
+  check(typeof remoteObserved==='boolean'&&(remoteObserved||r===null),'OBSERVATION');
   const rows=Object.keys(fields).filter(k=>Object.hasOwn(af,k)||Object.hasOwn(e??{},k)||Object.hasOwn(r??{},k)).map(key=>{
    const at=o=>Object.hasOwn(o??{},key)?o[key]:null;
    const a=at(af),b=at(e),c=at(r);
-   return Object.freeze({key,af:a,editor:b,remote:c,editorState:e===null?'unobserved':a===b?'same':a===null?'editor-only':b===null?'af-only':'different',remoteState:r===null?'unobserved':a===c?'same':a===null?'remote-only':c===null?'af-only':'different'});
+   return Object.freeze({key,af:a,editor:b,remote:c,editorState:e===null?'unobserved':a===b?'same':a===null?'editor-only':b===null?'af-only':'different',remoteState:!remoteObserved?'unobserved':a===c?'same':a===null?'remote-only':c===null?'af-only':'different'});
   });
   return Object.freeze({source:'user-selected-file',verifiedAccount:false,authorized:false,rows:Object.freeze(rows)});
  }

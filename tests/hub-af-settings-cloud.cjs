@@ -94,3 +94,10 @@ test('AF export comparison is sparse read-only and not verified authority',()=>{
  assert.deepEqual(editor,{heal:true,revive:false});assert.ok(Object.isFrozen(p.rows));assert.ok(Object.isFrozen(p.rows[0]));
  for(const raw of ['{"schema":1,"values":{"heal":false},"token":"x"}','{"schema":1,"values":{"running":true}}','{"schema":1,"values":{}}'])assert.throws(()=>cloud.compareAfExport(raw));
 });
+
+test('confirmed empty remote is distinct from unobserved remote',()=>{
+ const raw='{"schema":1,"values":{"heal":false}}';
+ const missing=cloud.compareAfExport(raw,{remote:null,remoteObserved:true});assert.equal(missing.rows[0].remote,null);assert.equal(missing.rows[0].remoteState,'af-only');
+ assert.equal(cloud.compareAfExport(raw,{remote:null,remoteObserved:false}).rows[0].remoteState,'unobserved');
+ assert.throws(()=>cloud.compareAfExport(raw,{remote:{heal:false},remoteObserved:false}),/OBSERVATION/);
+});

@@ -51,6 +51,7 @@ const markup=html.slice(html.indexOf('<div class="panel" id="afSettingsPanel">')
  const tmp4=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hub-settings-compare-cloud-'));
  try{const fp=path.join(tmp4,'af.json');fs.writeFileSync(fp,'{"schema":1,"values":{"heal":false,"interval":1300}}');const [ch]=await Promise.all([q.waitForEvent('filechooser',{timeout:5000}),q.locator('#afSettingsCompareFile').click({timeout:5000})]);await ch.setFiles(fp);await q.waitForFunction(()=>!document.getElementById('afSettingsCompareClear').disabled);
  assert.match(await q.locator('#afSettingsCompareRows').textContent(),/AF 1300 \/ 편집 1200 \/ 서버 1000/);assert.equal(await q.locator('#afSettingsEditor').inputValue(),draft);assert.deepEqual(await q.evaluate(()=>saved),[]);
+ const original=await q.evaluate(()=>{const v=profile;profile=null;return v;});await q.locator('#afSettingsRead').click();await q.waitForFunction(()=>document.getElementById('afSettingsRemote').textContent==='서버 설정 없음');assert.match(await q.locator('#afSettingsCompareRows').textContent(),/AF 1300 \/ 편집 1200 \/ 서버 미설정/);await q.evaluate(v=>{profile=v},original);await q.locator('#afSettingsRead').click();
  }finally{fs.rmSync(tmp4,{recursive:true,force:true});}
  await q.locator('#afSettingsEditor').fill('{invalid');await q.locator('#afSettingsRead').click();assert.equal(await q.locator('#afSettingsEditor').inputValue(),'{invalid');
  q.once('dialog',d=>d.dismiss());await q.locator('#afSettingsLoadRemote').click();assert.equal(await q.locator('#afSettingsEditor').inputValue(),'{invalid');

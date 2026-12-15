@@ -26,8 +26,9 @@ function mount({doc,win,api,enabled,session,createController,download}){
   const fmt=x=>x===null?'미설정':String(x);
   compareFile.disabled=busy;$('afSettingsCompareClear').disabled=busy||!comparison;
   $('afSettingsCompareStatus').textContent=compareStatus;
-  const cv=comparison?api.compareAfExport(comparison,{editor:valid?draft:null,remote:observed&&sameSession(bound,current())?loaded?.values??null:null}):null;
-  $('afSettingsCompareRows').textContent=cv?cv.rows.map(r=>labels[r.key]+': AF '+fmt(r.af)+' / 편집 '+(valid?fmt(r.editor):'미확인')+' / 서버 '+(observed&&loaded&&sameSession(bound,current())?fmt(r.remote):'미확인')).join('\n'):'';
+  const remoteObserved=observed&&sameSession(bound,current());
+  const cv=comparison?api.compareAfExport(comparison,{editor:valid?draft:null,remote:remoteObserved?loaded?.values??null:null,remoteObserved}):null;
+  $('afSettingsCompareRows').textContent=cv?cv.rows.map(r=>labels[r.key]+': AF '+fmt(r.af)+' / 편집 '+(valid?fmt(r.editor):'미확인')+' / 서버 '+(remoteObserved?fmt(r.remote):'미확인')).join('\n'):'';
   const canHistory=enabled&&observed&&!!loaded&&sameSession(bound,current());
   $('afSettingsReadPrevious').disabled=!canHistory||busy;
   $('afSettingsLoadPrevious').disabled=!canHistory||!previous||previous.headRevision!==loaded?.revision||busy;
