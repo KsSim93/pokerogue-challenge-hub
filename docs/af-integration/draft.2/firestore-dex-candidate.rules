@@ -61,8 +61,22 @@ service cloud.firestore {
       allow update: if owner() && valid()
         && request.resource.data.parentRevision == resource.data.revision
         && request.resource.data.revision != resource.data.revision
-        && request.resource.data.values.keys().hasAll(resource.data.values.keys());
+        && request.resource.data.values.keys().hasAll(resource.data.values.keys())
+        && getAfter(/databases/$(database)/documents/users/$(uid)/afSettings/previous).data == resource.data;
       // No list, delete, game data, execution flags, or extra document IDs.
+    }
+    // Bounded single previous revision, only written atomically with the profile.
+    // Copy the exact prior server document, including its original server timestamp.
+    match /users/{uid}/afSettings/previous {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function headBefore() { return get(/databases/$(database)/documents/users/$(uid)/afSettings/profile).data; }
+      function headAfter() { return getAfter(/databases/$(database)/documents/users/$(uid)/afSettings/profile).data; }
+      allow get: if owner();
+      allow create, update: if owner()
+        && request.resource.data == headBefore()
+        && headAfter().parentRevision == headBefore().revision
+        && headAfter().revision != headBefore().revision;
+      // No list, standalone archive, delete or unbounded revision collection.
     }
 
     // Read-only monitoring candidate; independent of all execution/settings gates.

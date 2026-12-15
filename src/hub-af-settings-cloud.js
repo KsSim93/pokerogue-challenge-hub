@@ -102,10 +102,26 @@ function create({db,auth,sdk,idFactory=()=>crypto.randomUUID()}={}){
  const uid=()=>{const u=auth.currentUser?.uid;check(typeof u==='string'&&u.length>0&&u.length<=128&&!u.includes('/'),'AUTH');return u;};
  const assertUser=u=>check(uid()===u,'ACCOUNT_CHANGED');
  const ref=u=>sdk.doc(db,'users',u,'afSettings','profile');
- async function read(){
-   const u=uid(),snap=await sdk.getDocFromServer(ref(u));assertUser(u);
-   check(!snap.metadata?.fromCache&&!snap.metadata?.hasPendingWrites,'OFFLINE');
+ const previousRef=u=>sdk.doc(db,'users',u,'afSettings','previous');
+ async function readProfile(u,r){
+   assertUser(u);const snap=await sdk.getDocFromServer(r);assertUser(u);
+   check(snap.metadata?.fromCache===false&&snap.metadata?.hasPendingWrites===false,'OFFLINE');
    return snap.exists()?decodeRemote(snap.data()):null;
+ }
+ async function read(){const u=uid();return readProfile(u,ref(u));}
+ // One historical server snapshot, never an execution or write grant.
+ // Re-read the head so a concurrent revision change cannot produce a mismatched pair.
+ async function readPrevious({expectedRevision}={}){
+   check(uuid(expectedRevision),'REVISION');
+   const u=uid(),head=await readProfile(u,ref(u));
+   check(head?.revision===expectedRevision,'CONFLICT');
+   const old=await readProfile(u,previousRef(u)),again=await readProfile(u,ref(u));
+   check(again?.revision===head.revision&&again.parentRevision===head.parentRevision&&again.updatedAt===head.updatedAt&&same(again.values,head.values),'CONFLICT');
+   if(!head.parentRevision){check(old===null,'HISTORY_MISMATCH');return null;}
+   // Profiles written before history support may have no previous snapshot.
+   if(!old)return null;
+   check(old.revision===head.parentRevision&&old.updatedAt<=head.updatedAt,'HISTORY_MISMATCH');
+   return Object.freeze({profile:old,headRevision:head.revision,historical:true,authorized:false});
  }
  // A caller must present the actual observed revision and explicitly selected
  // sparse fields. A missing local profile cannot trigger an upload.
@@ -120,17 +136,18 @@ function create({db,auth,sdk,idFactory=()=>crypto.randomUUID()}={}){
        check((old?.revision??null)===expectedRevision,'CONFLICT');
        const merged={...old?.values,...patch};values(merged);
        if(old&&same(old.values,merged))return {state:'unchanged',revision:old.revision};
+       if(old)tx.set(previousRef(u),snap.data());
        tx.set(r,{format,schema:1,revision,parentRevision:expectedRevision,values:merged,updatedAt:sdk.serverTimestamp()});
        return {state:'written',revision};
      });
      assertUser(u);
-     const actual=await read();
+     const actual=await readProfile(u,r);
      assertUser(u);
      check(actual?.revision===result.revision&&Object.keys(patch).every(k=>actual.values[k]===patch[k]),'WRITE_UNCERTAIN');
      return Object.freeze({state:result.state,profile:actual});
    }finally{busy=false;}
  }
- return Object.freeze({read,save});
+ return Object.freeze({read,save,readPrevious});
 }
 return Object.freeze({create,decodeLocal,decodeRemote,values,differences,reconcile,baselineStore});
 });

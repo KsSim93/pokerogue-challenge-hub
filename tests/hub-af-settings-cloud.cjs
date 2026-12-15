@@ -70,3 +70,17 @@ test('baseline conflicts and write uncertainty preserve fail-closed behavior',()
  for(const k of f.m.keys())f.m.set(k,'{"schema":1}');
  assert.throws(()=>f.store.read(),/BASELINE/);
 });
+
+test('previous snapshot is read-only, bound to the observed head and server metadata',async()=>{
+ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),profile=(revision,parentRevision,at,heal)=>({format:'pokerogue.hub.af-settings',schema:1,revision,parentRevision,values:{heal},updatedAt:{toMillis:()=>at}});
+ const head=profile(id(2),id(1),2000,true),old=profile(id(1),null,1000,false);
+ let rows={profile:head,previous:old},reads=0,calls=0,metadata={fromCache:false,hasPendingWrites:false},change=false;
+ const auth={currentUser:{uid:'alice'}},sdk={doc:(_db,...p)=>p.at(-1),getDocFromServer:async k=>{reads++;const v=rows[k];if(change&&reads%3===0)return {metadata,exists:()=>true,data:()=>profile(id(3),id(2),3000,true)};return {metadata,exists:()=>!!v,data:()=>v};},runTransaction:()=>{calls++;throw Error('unexpected')},serverTimestamp:()=>({})};
+ const c=cloud.create({db:{},auth,sdk});
+ const got=await c.readPrevious({expectedRevision:id(2)});assert.equal(got.profile.revision,id(1));assert.deepEqual(got.profile.values,{heal:false});assert.equal(got.authorized,false);assert.ok(Object.isFrozen(got));
+ rows.previous=profile(id(3),null,1000,false);await assert.rejects(c.readPrevious({expectedRevision:id(2)}),/HISTORY_MISMATCH/);
+ rows.previous=old;reads=0;change=true;await assert.rejects(c.readPrevious({expectedRevision:id(2)}),/CONFLICT/);change=false;
+ metadata={fromCache:true,hasPendingWrites:false};await assert.rejects(c.readPrevious({expectedRevision:id(2)}),/OFFLINE/);
+ metadata={fromCache:false,hasPendingWrites:false};rows.previous=null;assert.equal(await c.readPrevious({expectedRevision:id(2)}),null);
+ assert.equal(calls,0);
+});
