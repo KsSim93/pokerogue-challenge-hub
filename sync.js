@@ -11,8 +11,8 @@
   let cloudUI=null,cloudBlocked=false;
   const CLOUD_SETTINGS_ENABLED=false; // separate release gate; never enables AF execution
   let settingsUI=null,monitorUI=null,monitorPublisherUI=null;
-  const CLOUD_MONITOR_ENABLED=false; // candidate only: independent read-only status gate
-  const monitorSession=()=>CLOUD_MONITOR_ENABLED&&!cloudBlocked&&state.user&&state.auth?.currentUser?.uid===state.user.uid&&state.config?{uid:state.user.uid,epoch:state.epoch,projectId:state.config.projectId}:null;
+  const CLOUD_MONITOR_ENABLED=true; // approved 2026-12-15: monitor only
+  const monitorSession=()=>CLOUD_MONITOR_ENABLED&&!cloudBlocked&&state.user&&state.auth?.currentUser?.uid===state.user.uid&&state.config?.projectId==='pokerogue-challenge-hub'?{uid:state.user.uid,epoch:state.epoch,projectId:state.config.projectId}:null;
   function initMonitorPublisherUI(){try{monitorPublisherUI=window.HubAfMonitorPublisher.mount({doc:document,win:window,api:window.HubAfMonitor,enabled:CLOUD_MONITOR_ENABLED,session:monitorSession,createPublisher:consent=>window.HubAfMonitor.create({db:state.db,auth:state.auth,sdk:state.sdk.f,role:"publisher",enabled:CLOUD_MONITOR_ENABLED,consent})});}catch{const e=$("afMonitorPublishStatus");if(e)e.textContent="원격 송신 준비 실패 · 연결 비활성";}}
   function initMonitorUI(){try{monitorUI=window.HubAfMonitorUI.mount({doc:document,win:window,api:window.HubAfMonitor,enabled:CLOUD_MONITOR_ENABLED,session:monitorSession,createReader:consent=>window.HubAfMonitor.create({db:state.db,auth:state.auth,sdk:state.sdk.f,role:"reader",enabled:CLOUD_MONITOR_ENABLED,consent})});}catch{const e=$("afMonitorStatus");if(e)e.textContent="원격 조회 준비 실패 · 연결 비활성";}}
   const settingsSession=()=>CLOUD_SETTINGS_ENABLED&&!cloudBlocked&&state.user&&state.auth?.currentUser?.uid===state.user.uid&&state.config?{uid:state.user.uid,epoch:state.epoch,projectId:state.config.projectId}:null;
