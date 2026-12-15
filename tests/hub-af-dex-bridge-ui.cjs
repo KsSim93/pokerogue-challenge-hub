@@ -213,6 +213,17 @@ async function mockSuite(html,TextEncoder,afApi=null){
    consentQ(b);b.click('queueProposalSend',false);eq(sent.length,0);b.click('queueProposalSend');b.click('queueProposalSend');
    eq(sent.length,1);eq(sent[0].version,2);eq(sent[0].snapshotId,p.snapshotId);eq(b.downloads.length,0);
  });
+ test('direct link expires on disarm and rearm; fresh receipt required, file remains available',()=>{
+   const b=boot(),sent=[];b.doc.addEventListener('pokerogue-hub:queue:send:v2',e=>sent.push(e.detail));
+   b.arm();status(b.send(v2()),'PREVIEW_APPLIED');mode(b,'2');selectQ(b);consentQ(b);
+   eq(b.els.queueProposalSend.disabled,false);
+   b.click('dexBridgeOff');eq(b.els.queueProposalSend.disabled,true);eq(b.els.queueProposalConsent.checked,false);
+   eq(b.els.queueDirectAvailability.textContent.includes('수신 꺼짐'),true);
+   b.arm();selectQ(b);consentQ(b);eq(b.els.queueProposalSend.disabled,true);eq(b.els.queueProposalExport.disabled,false);
+   eq(b.els.queueDirectAvailability.textContent.includes('이전 수신 연결'),true);b.click('queueProposalSend');eq(sent.length,0);
+   status(b.send(v2()),'PREVIEW_APPLIED');selectQ(b);consentQ(b);eq(b.els.queueProposalSend.disabled,false);b.click('queueProposalSend');eq(sent.length,1);
+ });
+ test('file import shows direct block but keeps file plan',()=>{const b=boot();pasteQ(b,v2());mode(b,'2');selectQ(b);consentQ(b);eq(b.els.queueDirectAvailability.textContent.includes('저장·JSON'),true);eq(b.els.queueProposalSend.disabled,true);eq(b.els.queueProposalExport.disabled,false);});
  test('v2 explicit mode reference file and v1 unchanged',()=>{const b=boot();pasteQ(b,v2());eq(b.els.queueProposalVersion.value,'1');b.click('queueProposalLoad');eq(b.els.queueProposalSpecies.disabled,true);mode(b,'2');eq(b.els.queuePlanWarning.hidden,false);selectQ(b);eq(b.els.queueProposalDetail.textContent.includes('참고 필요 사탕 35'),true);consentQ(b);b.click('queueProposalExport',false);eq(b.downloads.length,0);b.click('queueProposalExport');eq(b.downloads.length,1);const d=b.downloads[0],p=JSON.parse(d.payload);eq(p.version,2);eq(p.items[0].priceSource,'reference');eq(d.filename,'hub-af-queue-plan-v2.json');eq(b.shared.size,0)});
  test('v2 mode switch invalidates selection and consent',()=>{const b=boot();pasteQ(b,v2());mode(b,'2');selectQ(b);consentQ(b);mode(b,'1');eq(b.els.queuePlanWarning.hidden,true);eq(b.els.queueProposalConsent.checked,false);eq(b.els.queueProposalExport.disabled,true);b.click('queueProposalExport');eq(b.downloads.length,0)});
  test('v2 hidden and snapshot refresh reset',()=>{const b=boot();pasteQ(b,v2());mode(b,'2');selectQ(b,'hidden');consentQ(b);b.click('queueProposalExport');eq(JSON.parse(b.downloads[0].payload).items[0].priceSource,'none');selectQ(b,'discount');consentQ(b);pasteQ(b,v2());eq(b.els.queueProposalExport.disabled,true);eq(b.els.queueProposalConsent.checked,false)});
