@@ -98,16 +98,38 @@ function mount({panel,win,readReadiness=()=>null,createDriver=null,readHistory=(
 function checkpointStore({storage,deviceId,accountBinding,now=Date.now}={}){
  const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
  if(!uuid(deviceId)||!uuid(accountBinding)||typeof storage?.getItem!=='function'||typeof storage?.setItem!=='function')throw Error('HISTORY_CONFIG');
- const key='pokerogue.hub.cycle.history.v1:'+accountBinding+':'+deviceId;
- const inspect=raw=>cycle.inspectCheckpoint(raw,{deviceId,now:now()});
- function write(raw){
-   const t=now(),next=cycle.inspectCheckpoint(raw,{deviceId,now:t}),old=storage.getItem(key);
-   if(old!==null){const prev=cycle.checkpointTimestamp(old,{deviceId,now:t});if(next.observedAt<prev)throw Error('HISTORY_REPLAY');}
-   storage.setItem(key,raw);if(storage.getItem(key)!==raw)throw Error('HISTORY_WRITE_UNCERTAIN');
+ const suffix=accountBinding+':'+deviceId,legacy='pokerogue.hub.cycle.history.v1:'+suffix,key='pokerogue.hub.cycle.history.v2:'+suffix;
+ const format='pokerogue.hub.cycle.history',limit=50;
+ // Historical display may outlive the reconciliation freshness window. Validate
+ // against the actual clock first; using the recorded clock for display only
+ // does not authorize reconciliation, commands, or restored consent.
+ function entry(raw,t){
+   const at=cycle.checkpointTimestamp(raw,{deviceId,now:t}),id=JSON.parse(raw).binding.cycleId;
+   return {raw,id,at,view:cycle.inspectCheckpoint(raw,{deviceId,now:at})};
  }
- function read(){try{const raw=storage.getItem(key);return raw===null?null:inspect(raw);}catch{return null;}}
- function reconcile(readStored){const raw=storage.getItem(key);if(raw===null)return null;return cycle.reconcileCheckpoint(raw,{deviceId,now:now(),readStored});}
- return Object.freeze({write,read,reconcile});
+ function load(t){
+   const encoded=storage.getItem(key);
+   if(encoded===null){const old=storage.getItem(legacy);return old===null?[]:[entry(old,t)];}
+   if(typeof encoded!=='string'||encoded.length>1000000)throw Error('HISTORY_FORMAT');
+   let p;try{p=JSON.parse(encoded);}catch{throw Error('HISTORY_FORMAT');}
+   if(!p||Object.keys(p).length!==3||p.format!==format||p.version!==2||!Array.isArray(p.records)||p.records.length<1||p.records.length>limit)throw Error('HISTORY_FORMAT');
+   const records=p.records.map(raw=>entry(raw,t));
+   if(new Set(records.map(x=>x.id)).size!==records.length||records.some((x,i)=>i>0&&x.at<records[i-1].at))throw Error('HISTORY_FORMAT');
+   return records;
+ }
+ function write(raw){
+   const t=now(),next=cycle.inspectCheckpoint(raw,{deviceId,now:t}),incoming=entry(raw,t),records=load(t),last=records[records.length-1];
+   if(last&&next.observedAt<last.at)throw Error('HISTORY_REPLAY');
+   const oldIndex=records.findIndex(x=>x.id===incoming.id);
+   if(oldIndex>=0&&oldIndex!==records.length-1)throw Error('HISTORY_REPLAY');
+   if(oldIndex>=0)records[oldIndex]=incoming;else records.push(incoming);
+   const encoded=JSON.stringify({format,version:2,records:records.slice(-limit).map(x=>x.raw)});
+   storage.setItem(key,encoded);if(storage.getItem(key)!==encoded)throw Error('HISTORY_WRITE_UNCERTAIN');
+ }
+ function read(){try{const t=now(),rows=load(t),last=rows[rows.length-1];return last?cycle.inspectCheckpoint(last.raw,{deviceId,now:t}):null;}catch{return null;}}
+ function list(){const rows=load(now());return Object.freeze(rows.map(x=>x.view).reverse());}
+ function reconcile(readStored){const t=now(),rows=load(t),last=rows[rows.length-1];return last?cycle.reconcileCheckpoint(last.raw,{deviceId,now:t,readStored}):null;}
+ return Object.freeze({write,read,list,reconcile});
 }
 return Object.freeze({create,mount,checkpointStore});
 });
