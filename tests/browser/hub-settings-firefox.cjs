@@ -31,6 +31,15 @@ const markup=html.slice(html.indexOf('<div class="panel" id="afSettingsPanel">')
   assert.deepEqual(JSON.parse(await p.locator('#afSettingsEditor').inputValue()).values,{heal:true});
   assert.equal(await p.evaluate(()=>calls),0);
  }finally{fs.rmSync(tmp2,{recursive:true,force:true});}
+ const compare=p.locator('#afSettingsCompareFile'),priorDraft=await p.locator('#afSettingsEditor').inputValue();
+ const tmp3=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hub-settings-compare-'));
+ try{
+  async function compareImport(name,raw){const fp=path.join(tmp3,name);fs.writeFileSync(fp,raw);const [ch]=await Promise.all([p.waitForEvent('filechooser',{timeout:5000}),compare.click({timeout:5000})]);await ch.setFiles(fp);await p.waitForFunction(()=>!document.getElementById('afSettingsCompareFile').disabled&&!document.getElementById('afSettingsCompareFile').value);}
+  await compareImport('af.json','{"schema":1,"values":{"heal":false,"interval":1200}}');
+  assert.equal(await p.locator('#afSettingsEditor').inputValue(),priorDraft);assert.match(await p.locator('#afSettingsCompareRows').textContent(),/AF false \/ 편집 true \/ 서버 미확인/);
+  await compareImport('bad.json','{"schema":1,"values":{"heal":false},"token":"x"}');assert.match(await p.locator('#afSettingsCompareStatus').textContent(),/실패/);assert.match(await p.locator('#afSettingsCompareRows').textContent(),/AF false/);assert.equal(await p.locator('#afSettingsEditor').inputValue(),priorDraft);assert.equal(await p.evaluate(()=>calls),0);
+  await p.locator('#afSettingsCompareClear').click();assert.equal(await p.locator('#afSettingsCompareRows').textContent(),'');
+ }finally{fs.rmSync(tmp3,{recursive:true,force:true});}
  await p.locator('#afSettingsEditor').fill('{"schema":1,"values":{"running":true}}');assert.equal(await p.locator('#afSettingsExport').isDisabled(),true);
  console.log('PASS actual HUB settings panel, file input, JSON edit, export and disabled cloud gate');await ctx.close();
  const q=await browser.newPage({viewport:{width:390,height:844}});await q.setContent(markup);
@@ -39,6 +48,11 @@ const markup=html.slice(html.indexOf('<div class="panel" id="afSettingsPanel">')
  const draft='{"schema":1,"values":{"heal":false,"interval":1200}}';
  await q.locator('#afSettingsEditor').fill(draft);await q.locator('#afSettingsRead').click();
  assert.equal(await q.locator('#afSettingsEditor').inputValue(),draft);assert.ok((await q.locator('#afSettingsDiff').textContent()).includes('편집 false / 서버 true'));assert.equal(await q.locator('#afSettingsSave').isDisabled(),true);
+ const tmp4=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hub-settings-compare-cloud-'));
+ try{const fp=path.join(tmp4,'af.json');fs.writeFileSync(fp,'{"schema":1,"values":{"heal":false,"interval":1300}}');const [ch]=await Promise.all([q.waitForEvent('filechooser',{timeout:5000}),q.locator('#afSettingsCompareFile').click({timeout:5000})]);await ch.setFiles(fp);await q.waitForFunction(()=>!document.getElementById('afSettingsCompareClear').disabled);
+ assert.match(await q.locator('#afSettingsCompareRows').textContent(),/AF 1300 \/ 편집 1200 \/ 서버 1000/);assert.equal(await q.locator('#afSettingsEditor').inputValue(),draft);assert.deepEqual(await q.evaluate(()=>saved),[]);
+ const original=await q.evaluate(()=>{const v=profile;profile=null;return v;});await q.locator('#afSettingsRead').click();await q.waitForFunction(()=>document.getElementById('afSettingsRemote').textContent==='서버 설정 없음');assert.match(await q.locator('#afSettingsCompareRows').textContent(),/AF 1300 \/ 편집 1200 \/ 서버 미설정/);await q.evaluate(v=>{profile=v},original);await q.locator('#afSettingsRead').click();
+ }finally{fs.rmSync(tmp4,{recursive:true,force:true});}
  await q.locator('#afSettingsEditor').fill('{invalid');await q.locator('#afSettingsRead').click();assert.equal(await q.locator('#afSettingsEditor').inputValue(),'{invalid');
  q.once('dialog',d=>d.dismiss());await q.locator('#afSettingsLoadRemote').click();assert.equal(await q.locator('#afSettingsEditor').inputValue(),'{invalid');
  q.once('dialog',d=>d.accept());await q.locator('#afSettingsLoadRemote').click();assert.deepEqual(JSON.parse(await q.locator('#afSettingsEditor').inputValue()).values,{heal:true,interval:1000});assert.deepEqual(await q.evaluate(()=>saved),[]);
@@ -53,7 +67,7 @@ const markup=html.slice(html.indexOf('<div class="panel" id="afSettingsPanel">')
  await q.evaluate(()=>previous={headRevision:'wrong',historical:true,authorized:false,profile:{revision:profile.parentRevision,updatedAt:1000,values:{heal:false}}});
  await q.locator('#afSettingsReadPrevious').click();await q.waitForFunction(()=>document.getElementById('afSettingsHistoryStatus').textContent.includes('실패'));assert.equal(await q.locator('#afSettingsLoadPrevious').isDisabled(),true);assert.equal(await q.locator('#afSettingsSave').isDisabled(),true);
  await q.locator('#afSettingsRead').click();await q.locator('#afSettingsEditor').fill(draft);await q.locator('#afSettingsConsent').check();await q.evaluate(()=>{ident={uid:'bob',epoch:2,projectId:'demo'}});await q.locator('#afSettingsSave').click();assert.deepEqual(await q.evaluate(()=>saved),[]);
- await q.evaluate(()=>ui.reset('계정 변경'));assert.equal(await q.locator('#afSettingsEditor').inputValue(),'');
+ await q.evaluate(()=>ui.reset('계정 변경'));assert.equal(await q.locator('#afSettingsEditor').inputValue(),'');assert.equal(await q.locator('#afSettingsCompareRows').textContent(),'');
  // A response from the previous account must never populate the new session.
  await q.locator('#afSettingsRead').click();await q.evaluate(()=>{window.releaseHistory=null;window.previous=new Promise(resolve=>{releaseHistory=resolve});});
  await q.locator('#afSettingsReadPrevious').click();await q.waitForFunction(()=>document.getElementById('afSettingsReadPrevious').disabled);

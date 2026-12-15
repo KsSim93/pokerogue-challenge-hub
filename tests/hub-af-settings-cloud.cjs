@@ -84,3 +84,20 @@ test('previous snapshot is read-only, bound to the observed head and server meta
  metadata={fromCache:false,hasPendingWrites:false};rows.previous=null;assert.equal(await c.readPrevious({expectedRevision:id(2)}),null);
  assert.equal(calls,0);
 });
+
+test('AF export comparison is sparse read-only and not verified authority',()=>{
+ const raw='{"schema":1,"values":{"heal":false,"interval":1200}}',editor={heal:true,revive:false},remote={heal:false,interval:1000,biomeMode:'balanced'};
+ const p=cloud.compareAfExport(raw,{editor,remote});assert.equal(p.source,'user-selected-file');assert.equal(p.verifiedAccount,false);assert.equal(p.authorized,false);
+ assert.deepEqual(p.rows.find(x=>x.key==='heal'),{key:'heal',af:false,editor:true,remote:false,editorState:'different',remoteState:'same'});
+ assert.deepEqual(p.rows.find(x=>x.key==='revive'),{key:'revive',af:null,editor:false,remote:null,editorState:'editor-only',remoteState:'same'});
+ assert.equal(p.rows.find(x=>x.key==='biomeMode').remoteState,'remote-only');assert.equal(cloud.compareAfExport(raw).rows[0].remoteState,'unobserved');
+ assert.deepEqual(editor,{heal:true,revive:false});assert.ok(Object.isFrozen(p.rows));assert.ok(Object.isFrozen(p.rows[0]));
+ for(const raw of ['{"schema":1,"values":{"heal":false},"token":"x"}','{"schema":1,"values":{"running":true}}','{"schema":1,"values":{}}'])assert.throws(()=>cloud.compareAfExport(raw));
+});
+
+test('confirmed empty remote is distinct from unobserved remote',()=>{
+ const raw='{"schema":1,"values":{"heal":false}}';
+ const missing=cloud.compareAfExport(raw,{remote:null,remoteObserved:true});assert.equal(missing.rows[0].remote,null);assert.equal(missing.rows[0].remoteState,'af-only');
+ assert.equal(cloud.compareAfExport(raw,{remote:null,remoteObserved:false}).rows[0].remoteState,'unobserved');
+ assert.throws(()=>cloud.compareAfExport(raw,{remote:{heal:false},remoteObserved:false}),/OBSERVATION/);
+});
