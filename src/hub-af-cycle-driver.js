@@ -45,6 +45,20 @@ function create({binding,gm,readGrant,receipt,goalKeys,maxJobs,deadline,validate
  }
  return Object.freeze({tick,status,stop:(code='USER_STOP')=>stop(code)});
 }
+// Read-only projection of independently supplied historical views. No IDs,
+// receipt payloads or grant material are exposed to the page.
+function historyRows(value){
+ const rows=Array.isArray(value)?value:value==null?[]:[value];
+ if(rows.length>50)throw Error('HISTORY_FORMAT');
+ return rows.map(v=>{
+  if(v?.historical!==true||v.resumeAllowed!==false||!Number.isSafeInteger(v.current)||v.current<=0||!Array.isArray(v.completed)||v.completed.length>10||
+     !v.completed.every(x=>Number.isSafeInteger(x)&&x>0)||new Set(v.completed).size!==v.completed.length||
+     !Number.isSafeInteger(v.observedAt)||v.observedAt<0||v.observedAt>8640000000000000||
+     !['monitoring','capture','waitingSnapshot','send','waitingSave','start','waitingStart','halted','finished'].includes(v.previousPhase)||
+     ![null,'waitingSave','waitingStart'].includes(v.uncertain))throw Error('HISTORY_FORMAT');
+  return Object.freeze({current:v.current,completed:v.completed.length,at:v.observedAt,phase:v.previousPhase,uncertain:v.uncertain});
+ });
+}
 // UI is deliberately not an authority source. A trusted userscript supplies
 // readReadiness/createDriver; the page-only mount supplies neither.
 function mount({panel,win,readReadiness=()=>null,createDriver=null,readHistory=()=>null,now=Date.now}={}){
@@ -52,7 +66,8 @@ function mount({panel,win,readReadiness=()=>null,createDriver=null,readHistory=(
  const $=id=>panel.querySelector('#'+id);
  const consent=$('cycleConsent'),start=$('cycleStart'),stop=$('cycleStop'),jobs=$('cycleJobs'),minutes=$('cycleMinutes'),note=$('cycleStatus'),current=$('cycleCurrent'),next=$('cycleNext'),progress=$('cycleProgress'),history=$('cycleHistory');
  if([consent,start,stop,jobs,minutes,note,current,next,progress,history].some(x=>!x))throw Error('UI_CONFIG');
- let active=null,activeContext=null,approval=null,timer=null,closed=false,last=null;
+ const historyDetails=$('cycleHistoryDetails'),historyList=$('cycleHistoryList');
+ let historySignature=null,active=null,activeContext=null,approval=null,timer=null,closed=false,last=null;
  const label={connecting:'연결 대기',monitoring:'파밍 관측',capture:'도감 수집',send:'예약 저장',start:'실행 확인',waitingSnapshot:'도감 응답 대기',waitingSave:'저장 응답 대기',waitingStart:'실행 응답 대기',finished:'완료',halted:'중지',stopped:'중지'};
  const reasons={JOB_LIMIT:'설정 횟수 완료',USER_STOP:'사용자 중지',CANCELLED:'상대 연결 종료',CANCEL_UNCERTAIN:'상대 중지 확인 불가 · AF 직접 확인',EXPIRED:'시간 제한',GRANT:'승인 또는 계정 검증 만료',MANUAL_CONTROL:'수동 조작 우선',NO_VERIFIED_CANDIDATE:'다음 대상 없음',TIMEOUT:'응답 만료'};
  function config(){const maxJobs=Number(jobs.value),m=Number(minutes.value);return Number.isInteger(maxJobs)&&maxJobs>=1&&maxJobs<=10&&Number.isInteger(m)&&m>=1&&m<=60?{maxJobs,minutes:m}:null;}
@@ -65,8 +80,23 @@ function mount({panel,win,readReadiness=()=>null,createDriver=null,readHistory=(
   note.textContent=v?(label[v.phase]??'관측 상태')+(v.reason?' · '+(reasons[v.reason]??v.reason):''):r?'계정·연결 확인 · 승인 후 시작':'계정 및 AF 실행 연결 검증 전 · 자동 순환 잠금';
   current.textContent=v?.cycle?.current?'#'+v.cycle.current:'—';next.textContent=v?.next?'#'+v.next:'—';
   const goals=v?.progress?.goals;progress.textContent=goals?Object.entries(goals).map(([k,done])=>({ability0:'일반 1',ability1:'일반 2',hidden:'숨특'}[k]??k)+': '+(done?'완료':'미해금')).join(' / '):'—';
-  let view=null;try{view=readHistory();}catch{}
-  history.textContent=view?.historical===true?'이전 순환 #'+view.current+' · 완료 '+view.completed.length+'마리 · 재승인 필요 (자동 재실행 없음)'+(view.uncertain?' · 저장/실행 응답 미확인: AF 예약 직접 확인':''):'이전 순환 기록 없음';
+  let rows=[],failed=false;
+  try{rows=historyRows(readHistory());}catch{failed=true;}
+  const latest=rows[0];
+  history.textContent=failed?'이전 순환 기록 조회 실패 · 기록을 변경하지 않았습니다':latest?'이전 순환 '+rows.length+'회 · 최근 #'+latest.current+' · 완료 '+latest.completed+'마리 · 재승인 필요 (자동 재실행 없음)'+(rows.some(v=>v.uncertain)?' · 저장/실행 응답 미확인: AF 예약 직접 확인':''):'이전 순환 기록 없음';
+  if(historyDetails&&historyList){
+   const signature=JSON.stringify(rows);
+   historyDetails.hidden=failed||rows.length===0;
+   if(signature!==historySignature){
+    const fragment=historyList.ownerDocument.createDocumentFragment();
+    for(const v of rows){
+     const li=historyList.ownerDocument.createElement('li');
+     li.textContent=new Date(v.at).toISOString().replace('T',' ').slice(0,16)+' UTC · #'+v.current+' · 완료 '+v.completed+'마리 · '+(label[v.phase]??'관측 상태')+(v.uncertain?' · '+(v.uncertain==='waitingSave'?'저장':'실행')+' 응답 미확인':'')+' · 재실행 불가';
+     fragment.append(li);
+    }
+    historyList.replaceChildren(fragment);historySignature=signature;
+   }
+  }
  }
  function end(code='USER_STOP'){
   if(active){try{active.stop(code);}catch{}last=active.status();active=null;activeContext=null;}
@@ -131,5 +161,5 @@ function checkpointStore({storage,deviceId,accountBinding,now=Date.now}={}){
  function reconcile(readStored){const t=now(),rows=load(t),last=rows[rows.length-1];return last?cycle.reconcileCheckpoint(last.raw,{deviceId,now:t,readStored}):null;}
  return Object.freeze({write,read,list,reconcile});
 }
-return Object.freeze({create,mount,checkpointStore});
+return Object.freeze({create,mount,checkpointStore,historyRows});
 });

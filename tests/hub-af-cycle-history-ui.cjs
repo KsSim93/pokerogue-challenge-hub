@@ -1,0 +1,5 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),{historyRows}=require('../src/hub-af-cycle-driver.js');
+const v={historical:true,resumeAllowed:false,current:142,completed:[1],previousPhase:'halted',previousReason:'USER_STOP',observedAt:1800000000000,uncertain:'waitingSave'};
+test('최신순 공급 및 단일 view 호환, 표시 전용 필드만 반환',()=>{const a=historyRows([v,{...v,current:7,previousPhase:'finished',uncertain:null}]);assert.deepEqual(a.map(x=>x.current),[142,7]);assert.deepEqual(a[0],{current:142,completed:1,at:v.observedAt,phase:'halted',uncertain:'waitingSave'});assert.deepEqual(historyRows(v),[a[0]]);assert.deepEqual(historyRows(null),[]);assert.equal(Object.isFrozen(a[0]),true);});
+test('잘못된 view 또는 범위 초과는 전체 표시 차단',()=>{for(const row of [{...v,resumeAllowed:true},{...v,historical:false},{...v,current:0},{...v,completed:[1,1]},{...v,completed:[-1]},{...v,observedAt:Infinity},{...v,previousPhase:'unknown'},{...v,uncertain:'unknown'}])assert.throws(()=>historyRows([v,row]),/HISTORY_FORMAT/);assert.throws(()=>historyRows(Array(51).fill(v)),/HISTORY_FORMAT/);assert.equal(historyRows(Array(50).fill(v)).length,50);});
