@@ -6,12 +6,16 @@ function mount({doc,win,api,enabled,session,createController,download}){
  const note=t=>$('afSettingsStatus').textContent=t;
  let loaded=null,observed=false,busy=false,epoch=0,bound=null,previous=null,historyStatus='이력 확인 전';
  const labels={interval:'실행 간격(ms)',hours:'실행 시간(h)',maxWave:'최대 층',heal:'회복',revive:'부활',autoSwitch:'자동 교체',collect:'수집',natureMode:'성격 모드',protectRare:'희귀 보호',rotate:'로테이션',mystery:'미스터리',biomeMode:'바이옴'};
- const editor=$('afSettingsEditor'),file=$('afSettingsFile'),consent=$('afSettingsConsent');
+ const editor=$('afSettingsEditor'),file=$('afSettingsFile'),consent=$('afSettingsConsent'),compareFile=$('afSettingsCompareFile');
+ let comparison=null,comparisonSession=null,compareStatus='AF 파일 선택 전';
  function current(){const x=session();return x?{uid:x.uid,epoch:x.epoch,projectId:x.projectId}:null;}
  const sameSession=(a,b)=>!!a&&!!b&&a.uid===b.uid&&a.epoch===b.epoch&&a.projectId===b.projectId;
+ const sameOptional=(a,b)=>a===null&&b===null||sameSession(a,b);
+ function clearComparison(){comparison=null;comparisonSession=null;compareFile.value='';compareStatus='AF 파일 선택 전';}
  function clearHistory(){previous=null;historyStatus='이력 확인 전';}
  function refresh(){
   if(bound&&!sameSession(bound,current()))return reset('계정 변경 · 다시 조회 필요');
+  if(comparison&&!sameOptional(comparisonSession,current()))clearComparison();
   let valid=false,draft=null;try{draft=api.decodeLocal(editor.value);valid=true}catch{}
   editor.disabled=busy;file.disabled=busy;consent.disabled=busy;
   $('afSettingsExport').disabled=!valid||busy;
@@ -20,6 +24,10 @@ function mount({doc,win,api,enabled,session,createController,download}){
   $('afSettingsRemote').textContent=observed?(loaded?'서버 revision '+loaded.revision:'서버 설정 없음'):'서버 확인 전';
   $('afSettingsLoadRemote').disabled=!enabled||!observed||!loaded||busy||!sameSession(bound,current());
   const fmt=x=>x===null?'미설정':String(x);
+  compareFile.disabled=busy;$('afSettingsCompareClear').disabled=busy||!comparison;
+  $('afSettingsCompareStatus').textContent=compareStatus;
+  const cv=comparison?api.compareAfExport(comparison,{editor:valid?draft:null,remote:observed&&sameSession(bound,current())?loaded?.values??null:null}):null;
+  $('afSettingsCompareRows').textContent=cv?cv.rows.map(r=>labels[r.key]+': AF '+fmt(r.af)+' / 편집 '+(valid?fmt(r.editor):'미확인')+' / 서버 '+(observed&&loaded&&sameSession(bound,current())?fmt(r.remote):'미확인')).join('\n'):'';
   const canHistory=enabled&&observed&&!!loaded&&sameSession(bound,current());
   $('afSettingsReadPrevious').disabled=!canHistory||busy;
   $('afSettingsLoadPrevious').disabled=!canHistory||!previous||previous.headRevision!==loaded?.revision||busy;
@@ -27,10 +35,23 @@ function mount({doc,win,api,enabled,session,createController,download}){
   $('afSettingsHistoryDiff').textContent=canHistory&&previous?api.differences(previous.profile.values,loaded.values).filter(r=>r.state!=='same').map(r=>labels[r.key]+': 이전 '+fmt(r.local)+' / 현재 '+fmt(r.remote)+(r.state==='remote-only'?' (현재 값 유지)':'')).join('\n')||'설정 차이 없음':'';
   $('afSettingsDiff').textContent=!observed?'':!valid&&editor.value.trim()?'편집 중인 JSON이 유효하지 않습니다. 서버 조회만 수행했습니다.':api.differences(draft,loaded?.values??null).filter(r=>r.state!=='same').map(r=>labels[r.key]+': 편집 '+fmt(r.local)+' / 서버 '+fmt(r.remote)).join('\n')||'설정 차이 없음';
  }
- function reset(message){epoch++;loaded=null;bound=null;observed=false;busy=false;clearHistory();editor.value='';file.value='';consent.checked=false;$('afSettingsPreview').textContent='';note(message);refresh();}
+ function reset(message){epoch++;loaded=null;bound=null;observed=false;busy=false;clearHistory();clearComparison();editor.value='';file.value='';consent.checked=false;$('afSettingsPreview').textContent='';note(message);refresh();}
  function show(raw){const values=api.decodeLocal(raw);editor.value=JSON.stringify({schema:1,values},null,2);preview();return values;}
  function preview(){consent.checked=false;try{const v=api.decodeLocal(editor.value);$('afSettingsPreview').textContent=Object.entries(v).map(([k,x])=>labels[k]+': '+String(x)).join('\n');}catch{$('afSettingsPreview').textContent='유효한 설정 JSON 필요';}refresh();}
  editor.addEventListener('input',preview);consent.onchange=refresh;
+ compareFile.onchange=async e=>{
+  if(!e.isTrusted||busy)return;
+  const n=++epoch,identity=current(),same=()=>n===epoch&&sameOptional(identity,current());
+  busy=true;consent.checked=false;compareStatus='AF 비교 파일 확인 중';refresh();
+  try{
+   const f=compareFile.files?.[0];if(!f||compareFile.files.length!==1||f.size<1||f.size>8192)throw Error('SIZE');
+   const raw=await f.text();if(!same())return;
+   const values=api.decodeLocal(raw);comparison=JSON.stringify({schema:1,values});comparisonSession=identity;
+   compareStatus='AF 파일 확인 완료 · 읽기 전용 · 계정/최신 상태 미검증';
+  }catch{if(same())compareStatus='비교 파일 확인 실패 · 기존 비교 및 편집 내용 유지';}
+  finally{if(n===epoch){if(!sameOptional(identity,current()))reset('계정 변경 · 다시 조회 필요');else{compareFile.value='';busy=false;refresh();}}}
+ };
+ $('afSettingsCompareClear').onclick=e=>{if(!e.isTrusted||busy)return;clearComparison();refresh();};
  file.onchange=async e=>{
   if(!e.isTrusted||busy)return;
   const n=++epoch,identity=current(),draft=editor.value,stillCurrent=()=>n===epoch&&((identity===null&&current()===null)||sameSession(identity,current()));

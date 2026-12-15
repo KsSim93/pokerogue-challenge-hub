@@ -15,7 +15,7 @@ function values(x){
 }
 function decodeLocal(raw){
  check(typeof raw==='string'&&raw.length<=8192,'LOCAL');
- const x=JSON.parse(raw);check(obj(x)&&x.schema===1,'LOCAL');return values(x.values);
+ const x=JSON.parse(raw);check(obj(x)&&Object.keys(x).length===2&&x.schema===1&&Object.hasOwn(x,'values'),'LOCAL');return values(x.values);
 }
 function decodeRemote(x){
  check(obj(x)&&Object.keys(x).length===6&&x.format===format&&x.schema===1&&uuid(x.revision)&&(x.parentRevision===null||uuid(x.parentRevision)&&x.parentRevision!==x.revision)&&typeof x.updatedAt?.toMillis==='function','REMOTE');
@@ -30,7 +30,18 @@ function differences(local,remote){
   return Object.freeze({key:k,local:a?l[k]:null,remote:b?r[k]:null,state:!a?'remote-only':!b?'local-only':l[k]===r[k]?'same':'different'});
  }));
 }
-// Pure three-way planner. Caller must independently prove consent, device/account
+// An explicitly selected AF export is a file observation, not an account/device proof.
+ // Show absence distinctly from defaults; no baseline or write authorization is created.
+ function compareAfExport(raw,{editor=null,remote=null}={}){
+  const af=decodeLocal(raw),e=editor===null?null:values(editor),r=remote===null?null:values(remote);
+  const rows=Object.keys(fields).filter(k=>Object.hasOwn(af,k)||Object.hasOwn(e??{},k)||Object.hasOwn(r??{},k)).map(key=>{
+   const at=o=>Object.hasOwn(o??{},key)?o[key]:null;
+   const a=at(af),b=at(e),c=at(r);
+   return Object.freeze({key,af:a,editor:b,remote:c,editorState:e===null?'unobserved':a===b?'same':a===null?'editor-only':b===null?'af-only':'different',remoteState:r===null?'unobserved':a===c?'same':a===null?'remote-only':c===null?'af-only':'different'});
+  });
+  return Object.freeze({source:'user-selected-file',verifiedAccount:false,authorized:false,rows:Object.freeze(rows)});
+ }
+ // Pure three-way planner. Caller must independently prove consent, device/account
 // binding, common baseline, CAS and verified local backup. Never writes.
 function reconcile({baseline=null,local=null,remote=null}={}){
  const l=local===null?null:values(local),r=remote===null?null:values(remote),b=baseline===null?null:values(baseline);
@@ -149,5 +160,5 @@ function create({db,auth,sdk,idFactory=()=>crypto.randomUUID()}={}){
  }
  return Object.freeze({read,save,readPrevious});
 }
-return Object.freeze({create,decodeLocal,decodeRemote,values,differences,reconcile,baselineStore});
+return Object.freeze({create,decodeLocal,decodeRemote,values,differences,compareAfExport,reconcile,baselineStore});
 });
