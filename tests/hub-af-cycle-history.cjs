@@ -34,7 +34,30 @@ test('expired old checkpoint remains unreadable but a fresh valid checkpoint rep
 test('timestamp-only comparison never accepts corrupt, wrong-device, or future previous records',()=>{
  for(const mutate of [p=>{p.at+=1},p=>{p.binding.deviceId=uuid(9)},p=>{p.current.savedAt=p.at+1}]){
   const f=fixture(),s=driver.checkpointStore(f.cfg);s.write(f.raw);
-  const bad=JSON.parse(f.raw);mutate(bad);const key=[...f.m.keys()][0];f.m.set(key,JSON.stringify(bad));
-  assert.throws(()=>s.write(f.raw),/CHECKPOINT/);assert.equal(f.m.get(key),JSON.stringify(bad));
+  const bad=JSON.parse(f.raw);mutate(bad);const key=[...f.m.keys()][0],envelope=JSON.parse(f.m.get(key));envelope.records[0]=JSON.stringify(bad);const encoded=JSON.stringify(envelope);f.m.set(key,encoded);
+  assert.throws(()=>s.write(f.raw),/CHECKPOINT/);assert.equal(f.m.get(key),encoded);
  }
+});
+
+test('multiple cycles survive restart, latest update is deduplicated, old history remains display-only',()=>{
+ const f=fixture();let t=f.cfg.now();const cfg={...f.cfg,now:()=>t},s=driver.checkpointStore(cfg);
+ s.write(f.raw);const next=JSON.parse(f.raw);t+=1000;next.at=t;next.binding.cycleId=uuid(20);next.current={...next.current,speciesId:7};s.write(JSON.stringify(next));
+ t+=1000;next.at=t;next.completed=[1,7];next.phase='finished';next.version=2;next.uncertain=null;s.write(JSON.stringify(next));
+ t+=86400001;const restored=driver.checkpointStore(cfg);assert.equal(restored.read(),null);assert.throws(()=>restored.reconcile(()=>null),/CHECKPOINT/);
+ const rows=restored.list();assert.deepEqual(rows.map(x=>x.current),[7,142]);assert.deepEqual(rows[0].completed,[1,7]);assert.ok(rows.every(x=>x.historical&&!x.resumeAllowed));assert.equal(rows[1].uncertain,'waitingSave');
+ assert.ok(Object.isFrozen(rows));assert.deepEqual(driver.checkpointStore({...cfg,accountBinding:uuid(8)}).list(),[]);assert.deepEqual(driver.checkpointStore({...cfg,deviceId:uuid(9)}).list(),[]);
+});
+test('legacy raw record is preserved and migrated only on a new validated write',()=>{
+ const f=fixture(),key='pokerogue.hub.cycle.history.v1:'+f.cfg.accountBinding+':'+f.cfg.deviceId;f.m.set(key,f.raw);
+ const s=driver.checkpointStore(f.cfg);assert.equal(s.list().length,1);assert.equal(s.read().current,142);
+ const n=JSON.parse(f.raw);n.binding.cycleId=uuid(20);n.current.speciesId=7;s.write(JSON.stringify(n));
+ assert.equal(f.m.get(key),f.raw);assert.deepEqual(s.list().map(x=>x.current),[7,142]);
+ assert.throws(()=>s.write(f.raw),/HISTORY_REPLAY/);
+});
+test('archive is bounded to 50 cycles and rejects corrupt duplicate records without overwriting',()=>{
+ const f=fixture(),s=driver.checkpointStore(f.cfg);
+ for(let i=0;i<51;i++){const p=JSON.parse(f.raw);p.binding.cycleId=uuid(100+i);p.current.speciesId=i+1;s.write(JSON.stringify(p));}
+ assert.equal(s.list().length,50);assert.equal(s.list()[0].current,51);assert.equal(s.list()[49].current,2);
+ const key=[...f.m.keys()][0],p=JSON.parse(f.m.get(key));p.records[1]=p.records[0];const invalid=JSON.stringify(p);f.m.set(key,invalid);
+ assert.throws(()=>s.list(),/HISTORY_FORMAT/);assert.equal(s.read(),null);assert.throws(()=>s.write(f.raw),/HISTORY_FORMAT/);assert.equal(f.m.get(key),invalid);
 });
