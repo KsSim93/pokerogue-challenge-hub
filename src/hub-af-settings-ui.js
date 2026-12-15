@@ -4,12 +4,14 @@
 function mount({doc,win,api,enabled,session,createController,download}){
  const $=id=>doc.getElementById(id),panel=$('afSettingsPanel');if(!panel||!api)return null;
  const note=t=>$('afSettingsStatus').textContent=t;
- let loaded=null,observed=false,busy=false,epoch=0,bound=null;
+ let loaded=null,observed=false,busy=false,epoch=0,bound=null,previous=null,historyStatus='이력 확인 전';
  const labels={interval:'실행 간격(ms)',hours:'실행 시간(h)',maxWave:'최대 층',heal:'회복',revive:'부활',autoSwitch:'자동 교체',collect:'수집',natureMode:'성격 모드',protectRare:'희귀 보호',rotate:'로테이션',mystery:'미스터리',biomeMode:'바이옴'};
  const editor=$('afSettingsEditor'),file=$('afSettingsFile'),consent=$('afSettingsConsent');
  function current(){const x=session();return x?{uid:x.uid,epoch:x.epoch,projectId:x.projectId}:null;}
  const sameSession=(a,b)=>!!a&&!!b&&a.uid===b.uid&&a.epoch===b.epoch&&a.projectId===b.projectId;
+ function clearHistory(){previous=null;historyStatus='이력 확인 전';}
  function refresh(){
+  if(bound&&!sameSession(bound,current()))return reset('계정 변경 · 다시 조회 필요');
   let valid=false,draft=null;try{draft=api.decodeLocal(editor.value);valid=true}catch{}
   editor.disabled=busy;file.disabled=busy;consent.disabled=busy;
   $('afSettingsExport').disabled=!valid||busy;
@@ -18,9 +20,14 @@ function mount({doc,win,api,enabled,session,createController,download}){
   $('afSettingsRemote').textContent=observed?(loaded?'서버 revision '+loaded.revision:'서버 설정 없음'):'서버 확인 전';
   $('afSettingsLoadRemote').disabled=!enabled||!observed||!loaded||busy||!sameSession(bound,current());
   const fmt=x=>x===null?'미설정':String(x);
+  const canHistory=enabled&&observed&&!!loaded&&sameSession(bound,current());
+  $('afSettingsReadPrevious').disabled=!canHistory||busy;
+  $('afSettingsLoadPrevious').disabled=!canHistory||!previous||previous.headRevision!==loaded?.revision||busy;
+  $('afSettingsHistoryStatus').textContent=historyStatus;
+  $('afSettingsHistoryDiff').textContent=canHistory&&previous?api.differences(previous.profile.values,loaded.values).filter(r=>r.state!=='same').map(r=>labels[r.key]+': 이전 '+fmt(r.local)+' / 현재 '+fmt(r.remote)+(r.state==='remote-only'?' (현재 값 유지)':'')).join('\n')||'설정 차이 없음':'';
   $('afSettingsDiff').textContent=!observed?'':!valid&&editor.value.trim()?'편집 중인 JSON이 유효하지 않습니다. 서버 조회만 수행했습니다.':api.differences(draft,loaded?.values??null).filter(r=>r.state!=='same').map(r=>labels[r.key]+': 편집 '+fmt(r.local)+' / 서버 '+fmt(r.remote)).join('\n')||'설정 차이 없음';
  }
- function reset(message){epoch++;loaded=null;bound=null;observed=false;busy=false;editor.value='';file.value='';consent.checked=false;$('afSettingsPreview').textContent='';note(message);refresh();}
+ function reset(message){epoch++;loaded=null;bound=null;observed=false;busy=false;clearHistory();editor.value='';file.value='';consent.checked=false;$('afSettingsPreview').textContent='';note(message);refresh();}
  function show(raw){const values=api.decodeLocal(raw);editor.value=JSON.stringify({schema:1,values},null,2);preview();return values;}
  function preview(){consent.checked=false;try{const v=api.decodeLocal(editor.value);$('afSettingsPreview').textContent=Object.entries(v).map(([k,x])=>labels[k]+': '+String(x)).join('\n');}catch{$('afSettingsPreview').textContent='유효한 설정 JSON 필요';}refresh();}
  editor.addEventListener('input',preview);consent.onchange=refresh;
@@ -48,11 +55,38 @@ function mount({doc,win,api,enabled,session,createController,download}){
   if(!sameSession(bound,current()))return reset('계정 변경 · 다시 조회 필요');
   show(JSON.stringify({schema:1,values:loaded.values}));note('서버 설정을 편집창에 가져왔습니다 · AF 설정 변경 없음');
  };
+ $('afSettingsReadPrevious').onclick=async e=>{
+  if(!e.isTrusted||$('afSettingsReadPrevious').disabled||busy||!enabled||!loaded||!observed||!sameSession(bound,current()))return;
+  const n=++epoch,identity=current(),head=loaded,valid=()=>n===epoch&&sameSession(identity,current())&&sameSession(bound,current())&&loaded===head&&observed;
+  clearHistory();historyStatus='직전 설정 확인 중';busy=true;consent.checked=false;refresh();
+  try{
+   const result=await createController().readPrevious({expectedRevision:head.revision});
+   if(!valid())return;
+   if(result===null){historyStatus='보존된 직전 설정 없음';return;}
+   if(result?.historical!==true||result.authorized!==false||result.headRevision!==head.revision||!head.parentRevision||result.profile?.revision!==head.parentRevision||!Number.isFinite(result.profile.updatedAt)||!Number.isFinite(head.updatedAt)||result.profile.updatedAt<0||result.profile.updatedAt>head.updatedAt)throw Error('HISTORY');
+   const values=api.values(result.profile.values);
+   previous=Object.freeze({headRevision:head.revision,profile:Object.freeze({revision:result.profile.revision,updatedAt:result.profile.updatedAt,values})});
+   historyStatus='직전 revision '+previous.profile.revision+' · '+new Date(previous.profile.updatedAt).toISOString();
+  }catch{
+   if(valid()){clearHistory();observed=false;loaded=null;bound=null;historyStatus='직전 설정 확인 실패 또는 변경 · 서버 다시 조회 필요';}
+  }finally{
+   if(n===epoch){if(!sameSession(identity,current()))reset('계정 변경 · 다시 조회 필요');else{busy=false;refresh();}}
+  }
+ };
+ $('afSettingsLoadPrevious').onclick=e=>{
+  if(!e.isTrusted||$('afSettingsLoadPrevious').disabled||busy||!enabled||!observed||!loaded||!previous||previous.headRevision!==loaded.revision||!sameSession(bound,current()))return;
+  const n=epoch,identity=current(),head=loaded,view=previous,draft=editor.value;
+  if(!win.confirm('직전 설정을 편집창에 가져올까요? 기존 편집 내용은 교체되며 서버 및 AF 실제 설정은 변경되지 않습니다.'))return;
+  if(n!==epoch)return;
+  if(!sameSession(identity,current())||!sameSession(bound,current()))return reset('계정 변경 · 다시 조회 필요');
+  if(loaded!==head||previous!==view||editor.value!==draft||!observed)return;
+  show(JSON.stringify({schema:1,values:view.profile.values}));note('직전 설정 미리보기 · 서버 저장은 별도 확인 · 이전에 없던 서버 필드는 유지');
+ };
  async function operation(e,save){
   if(!e.isTrusted||!enabled||!session()||busy||(save&&(!observed||!consent.checked||!sameSession(bound,current()))))return;
   let selected;try{if(save)selected=api.decodeLocal(editor.value);}catch{return;}
-  const n=++epoch,identity=session(),same=()=>{const s=session();return n===epoch&&s&&s.uid===identity.uid&&s.epoch===identity.epoch&&s.projectId===identity.projectId;};
-  busy=true;refresh();consent.checked=false;
+  const n=++epoch,identity=current(),same=()=>n===epoch&&sameSession(identity,current());
+  clearHistory();busy=true;consent.checked=false;refresh();
   try{
     const ctl=createController(),result=save?await ctl.save({expectedRevision:loaded?.revision??null,selected,confirmed:true}):await ctl.read();
     if(!same())return;loaded=save?result.profile:result;bound=current();observed=true;
@@ -60,7 +94,7 @@ function mount({doc,win,api,enabled,session,createController,download}){
     if(save&&loaded)show(JSON.stringify({schema:1,values:loaded.values}));
     note(save?'서버 저장 및 재조회 확인':loaded?'서버 설정 조회 완료 · 편집 내용 유지 · 차이 확인':'서버 설정 없음 · 파일을 선택한 뒤 명시적으로 저장하세요.');
   }catch{if(same()){observed=false;loaded=null;bound=null;note('서버 확인 실패 또는 충돌 · 다시 조회하세요. 기존 설정 유지');}}
-  finally{if(same()){busy=false;refresh();}}
+  finally{if(n===epoch){if(!sameSession(identity,current()))reset('계정 변경 · 다시 조회 필요');else{busy=false;refresh();}}}
  }
  $('afSettingsRead').onclick=e=>operation(e,false);$('afSettingsSave').onclick=e=>operation(e,true);
  reset(enabled?'Google 로그인 후 조회 가능':'클라우드 연결 비활성 · 설정 JSON 편집/내보내기만 가능');

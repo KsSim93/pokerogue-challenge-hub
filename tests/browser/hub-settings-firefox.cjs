@@ -12,7 +12,7 @@ const markup=html.slice(html.indexOf('<div class="panel" id="afSettingsPanel">')
  await p.waitForFunction(()=>!document.getElementById('afSettingsExport').disabled);
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
  await p.waitForFunction(()=>!document.getElementById('afSettingsExport').disabled);
- assert.equal(await p.locator('#afSettingsRead').isDisabled(),true);assert.equal(await p.locator('#afSettingsSave').isDisabled(),true);
+ assert.equal(await p.locator('#afSettingsRead').isDisabled(),true);assert.equal(await p.locator('#afSettingsSave').isDisabled(),true);assert.equal(await p.locator('#afSettingsReadPrevious').isDisabled(),true);assert.equal(await p.locator('#afSettingsLoadPrevious').isDisabled(),true);
  await p.locator('#afSettingsExport').click();assert.deepEqual(await p.evaluate(()=>JSON.parse(exports[0].raw).values),{heal:false,interval:1200});assert.equal(await p.evaluate(()=>calls),0);
  const imported=await p.locator('#afSettingsEditor').inputValue();
  const tmp2=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hub-settings-preserve-'));
@@ -35,14 +35,30 @@ const markup=html.slice(html.indexOf('<div class="panel" id="afSettingsPanel">')
  console.log('PASS actual HUB settings panel, file input, JSON edit, export and disabled cloud gate');await ctx.close();
  const q=await browser.newPage({viewport:{width:390,height:844}});await q.setContent(markup);
  for(const f of ['hub-af-settings-cloud.js','hub-af-settings-ui.js'])await q.addScriptTag({content:fs.readFileSync(path.join(root,'src',f),'utf8')});
- await q.evaluate(()=>{window.saved=[];window.ident={uid:'alice',epoch:1,projectId:'demo'};window.profile={revision:'00000000-0000-4000-8000-000000000001',values:{heal:true,interval:1000}};window.ui=HubAfSettingsUI.mount({doc:document,win:window,api:HubAfSettingsCloud,enabled:true,session:()=>ident,createController:()=>({read:async()=>profile,save:async x=>{saved.push(x);return {profile:{...profile,values:{...profile.values,...x.selected}}};}}),download:()=>{}});});
+ await q.evaluate(()=>{window.saved=[];window.ident={uid:'alice',epoch:1,projectId:'demo'};window.profile={revision:'00000000-0000-4000-8000-000000000002',parentRevision:'00000000-0000-4000-8000-000000000001',updatedAt:2000,values:{heal:true,interval:1000}};window.historyReads=[];window.previous={headRevision:profile.revision,historical:true,authorized:false,profile:{revision:profile.parentRevision,updatedAt:1000,values:{heal:false}}};window.ui=HubAfSettingsUI.mount({doc:document,win:window,api:HubAfSettingsCloud,enabled:true,session:()=>ident,createController:()=>({read:async()=>profile,readPrevious:async x=>{historyReads.push(x);return previous;},save:async x=>{saved.push(x);return {profile:{...profile,values:{...profile.values,...x.selected}}};}}),download:()=>{}});});
  const draft='{"schema":1,"values":{"heal":false,"interval":1200}}';
  await q.locator('#afSettingsEditor').fill(draft);await q.locator('#afSettingsRead').click();
  assert.equal(await q.locator('#afSettingsEditor').inputValue(),draft);assert.ok((await q.locator('#afSettingsDiff').textContent()).includes('편집 false / 서버 true'));assert.equal(await q.locator('#afSettingsSave').isDisabled(),true);
  await q.locator('#afSettingsEditor').fill('{invalid');await q.locator('#afSettingsRead').click();assert.equal(await q.locator('#afSettingsEditor').inputValue(),'{invalid');
  q.once('dialog',d=>d.dismiss());await q.locator('#afSettingsLoadRemote').click();assert.equal(await q.locator('#afSettingsEditor').inputValue(),'{invalid');
  q.once('dialog',d=>d.accept());await q.locator('#afSettingsLoadRemote').click();assert.deepEqual(JSON.parse(await q.locator('#afSettingsEditor').inputValue()).values,{heal:true,interval:1000});assert.deepEqual(await q.evaluate(()=>saved),[]);
- await q.locator('#afSettingsEditor').fill(draft);await q.locator('#afSettingsConsent').check();await q.evaluate(()=>{ident={uid:'bob',epoch:2,projectId:'demo'}});await q.locator('#afSettingsSave').click();assert.deepEqual(await q.evaluate(()=>saved),[]);
+ await q.locator('#afSettingsEditor').fill(draft);await q.locator('#afSettingsConsent').check();
+ await q.locator('#afSettingsReadPrevious').click();await q.waitForFunction(()=>!document.getElementById('afSettingsLoadPrevious').disabled);
+ assert.equal(await q.locator('#afSettingsEditor').inputValue(),draft);assert.equal(await q.locator('#afSettingsConsent').isChecked(),false);
+ assert.match(await q.locator('#afSettingsHistoryDiff').textContent(),/이전 false \/ 현재 true/);assert.match(await q.locator('#afSettingsHistoryDiff').textContent(),/현재 값 유지/);
+ assert.deepEqual(await q.evaluate(()=>historyReads),[{expectedRevision:'00000000-0000-4000-8000-000000000002'}]);
+ q.once('dialog',d=>d.dismiss());await q.locator('#afSettingsLoadPrevious').click();assert.equal(await q.locator('#afSettingsEditor').inputValue(),draft);
+ q.once('dialog',d=>d.accept());await q.locator('#afSettingsLoadPrevious').click();assert.deepEqual(JSON.parse(await q.locator('#afSettingsEditor').inputValue()).values,{heal:false});assert.equal(await q.locator('#afSettingsSave').isDisabled(),true);assert.deepEqual(await q.evaluate(()=>saved),[]);
+ await q.evaluate(()=>previous=null);await q.locator('#afSettingsReadPrevious').click();await q.waitForFunction(()=>document.getElementById('afSettingsHistoryStatus').textContent.includes('없음'));assert.equal(await q.locator('#afSettingsLoadPrevious').isDisabled(),true);
+ await q.evaluate(()=>previous={headRevision:'wrong',historical:true,authorized:false,profile:{revision:profile.parentRevision,updatedAt:1000,values:{heal:false}}});
+ await q.locator('#afSettingsReadPrevious').click();await q.waitForFunction(()=>document.getElementById('afSettingsHistoryStatus').textContent.includes('실패'));assert.equal(await q.locator('#afSettingsLoadPrevious').isDisabled(),true);assert.equal(await q.locator('#afSettingsSave').isDisabled(),true);
+ await q.locator('#afSettingsRead').click();await q.locator('#afSettingsEditor').fill(draft);await q.locator('#afSettingsConsent').check();await q.evaluate(()=>{ident={uid:'bob',epoch:2,projectId:'demo'}});await q.locator('#afSettingsSave').click();assert.deepEqual(await q.evaluate(()=>saved),[]);
  await q.evaluate(()=>ui.reset('계정 변경'));assert.equal(await q.locator('#afSettingsEditor').inputValue(),'');
- console.log('PASS enabled synthetic settings reader preserves unsaved draft, explicit restore preview, account-bound save');await q.close();
+ // A response from the previous account must never populate the new session.
+ await q.locator('#afSettingsRead').click();await q.evaluate(()=>{window.releaseHistory=null;window.previous=new Promise(resolve=>{releaseHistory=resolve});});
+ await q.locator('#afSettingsReadPrevious').click();await q.waitForFunction(()=>document.getElementById('afSettingsReadPrevious').disabled);
+ await q.evaluate(()=>{ident={uid:'carol',epoch:3,projectId:'demo'};releaseHistory({headRevision:profile.revision,historical:true,authorized:false,profile:{revision:profile.parentRevision,updatedAt:1000,values:{heal:false}}});});
+ await q.waitForFunction(()=>document.getElementById('afSettingsStatus').textContent.includes('계정 변경'));
+ assert.equal(await q.locator('#afSettingsHistoryDiff').textContent(),'');assert.equal(await q.locator('#afSettingsLoadPrevious').isDisabled(),true);assert.deepEqual(await q.evaluate(()=>saved),[]);
+ console.log('PASS enabled synthetic settings reader, previous snapshot preview, sparse preservation, stale and account-switch rejection');await q.close();
  }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
