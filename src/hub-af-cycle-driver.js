@@ -55,7 +55,8 @@ function historyRows(value){
      !v.completed.every(x=>Number.isSafeInteger(x)&&x>0)||new Set(v.completed).size!==v.completed.length||
      !Number.isSafeInteger(v.observedAt)||v.observedAt<0||v.observedAt>8640000000000000||
      !['monitoring','capture','waitingSnapshot','send','waitingSave','start','waitingStart','halted','finished'].includes(v.previousPhase)||
-     ![null,'waitingSave','waitingStart'].includes(v.uncertain))throw Error('HISTORY_FORMAT');
+     ![null,'waitingSave','waitingStart'].includes(v.uncertain)||
+     (['waitingSave','waitingStart'].includes(v.previousPhase)?v.uncertain!==v.previousPhase:v.previousPhase!=='halted'&&v.uncertain!==null))throw Error('HISTORY_FORMAT');
   return Object.freeze({current:v.current,completed:v.completed.length,at:v.observedAt,phase:v.previousPhase,uncertain:v.uncertain});
  });
 }
