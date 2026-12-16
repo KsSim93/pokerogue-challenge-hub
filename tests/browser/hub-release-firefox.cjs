@@ -76,6 +76,14 @@ async function run(browser,viewport){
   const v3=await download('queueProposalExport'),p3=JSON.parse(v3.raw);
   assert.equal(v3.filename,'hub-af-queue-plan-v3.json');assert.equal(p3.version,3);assert.equal(p3.items[0].normalMask,3);assert.equal(p3.items[0].hidden,true);assert.equal(await el('queueProposalConsent').isChecked(),false);
   await el('queueAbility1').uncheck();assert.equal(await el('queueProposalExport').isDisabled(),true);
+  // Existing v3 select is intentionally replaced by checkboxes; distinguish completed/not applicable/unknown.
+  assert.equal(await el('queueProposalGoal').isVisible(),false);
+  const diag=missing(6,10);
+  diag.starters[0].abilities=[{slot:0,applicable:true,unlocked:true},{slot:1,applicable:false,unlocked:null},{slot:2,applicable:true,unlocked:false}];
+  await importFile(diag);await el('queueAbilityHidden').uncheck();await click('queueProposalLoad');assert.match(await txt('queueProposalStatus'),/해금\/할인 완료 1종/);assert.equal(await el('queueProposalSpecies').isDisabled(),true);
+  await check('queueAbility1');await el('queueAbility0').uncheck();await click('queueProposalLoad');assert.match(await txt('queueProposalStatus'),/해당 없음 1종/);
+  const unknown=missing(7,10);unknown.starters[0].abilities=[{slot:0,applicable:true,unlocked:true},{slot:1,applicable:null,unlocked:false},{slot:2,applicable:true,unlocked:false}];await importFile(unknown);await click('queueProposalLoad');assert.match(await txt('queueProposalStatus'),/선택 특성 미관측 1종/);assert.match(await txt('queueProposalStatus'),/수집 스타터 1종/);assert.equal(await el('queueProposalExport').isDisabled(),true);
+
   await el('queueProposalVersion').selectOption('2');await importFile(first);
   assert.equal(await storage(),null);await check('localDexConsent');await click('localDexSave');const saved=await storage();assert.ok(saved);assert.equal(JSON.parse(saved).payload,JSON.stringify(first));
   await check('historyConsent');await click('historyAdd');const second=missing(2,16);await importFile(second);await check('historyConsent');await click('historyAdd');assert.match(await txt('historyMeta'),/관측 2/);assert.match(await txt('historyMetrics'),/\+6/);assert.equal(await storage(),saved);
