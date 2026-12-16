@@ -1,7 +1,7 @@
 name: HUB dex candidate verification
 on:
   push:
-    branches: ['main', 'preview/v1.2.*']
+    branches: ['main', 'preview/v1.2.*', 'preview/settings-snapshot-export']
   workflow_dispatch:
 permissions:
   contents: read

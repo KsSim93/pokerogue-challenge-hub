@@ -23,6 +23,7 @@ function mount({doc,win,api,enabled,session,createController,download}){
   $('afSettingsSave').disabled=!enabled||!sameSession(bound,current())||!observed||!valid||!consent.checked||busy;
   $('afSettingsRemote').textContent=observed?(loaded?'서버 revision '+loaded.revision:'서버 설정 없음'):'서버 확인 전';
   $('afSettingsLoadRemote').disabled=!enabled||!observed||!loaded||busy||!sameSession(bound,current());
+  $('afSettingsExportRemote').disabled=$('afSettingsLoadRemote').disabled;
   const fmt=x=>x===null?'미설정':String(x);
   compareFile.disabled=busy;$('afSettingsCompareClear').disabled=busy||!comparison;
   $('afSettingsCompareStatus').textContent=compareStatus;
@@ -32,6 +33,7 @@ function mount({doc,win,api,enabled,session,createController,download}){
   const canHistory=enabled&&observed&&!!loaded&&sameSession(bound,current());
   $('afSettingsReadPrevious').disabled=!canHistory||busy;
   $('afSettingsLoadPrevious').disabled=!canHistory||!previous||previous.headRevision!==loaded?.revision||busy;
+  $('afSettingsExportPrevious').disabled=$('afSettingsLoadPrevious').disabled;
   $('afSettingsHistoryStatus').textContent=historyStatus;
   $('afSettingsHistoryDiff').textContent=canHistory&&previous?api.differences(previous.profile.values,loaded.values).filter(r=>r.state!=='same').map(r=>labels[r.key]+': 이전 '+fmt(r.local)+' / 현재 '+fmt(r.remote)+(r.state==='remote-only'?' (현재 값 유지)':'')).join('\n')||'설정 차이 없음':'';
   $('afSettingsDiff').textContent=!observed?'':!valid&&editor.value.trim()?'편집 중인 JSON이 유효하지 않습니다. 서버 조회만 수행했습니다.':api.differences(draft,loaded?.values??null).filter(r=>r.state!=='same').map(r=>labels[r.key]+': 편집 '+fmt(r.local)+' / 서버 '+fmt(r.remote)).join('\n')||'설정 차이 없음';
@@ -71,6 +73,21 @@ function mount({doc,win,api,enabled,session,createController,download}){
   finally{if(n===epoch){if(!stillCurrent())reset('계정 변경 · 다시 조회 필요');else{file.value='';busy=false;refresh();}}}
  };
  $('afSettingsExport').onclick=e=>{if(!e.isTrusted||busy)return;try{const values=api.decodeLocal(editor.value);download(JSON.stringify({schema:1,values},null,2),'pokerogue-af-settings-v1.json');note('AF 설정 JSON 내보내기');}catch{note('유효한 설정 파일 필요');}};
+ function exportSnapshot(e,historical){
+  const control=$(historical?'afSettingsExportPrevious':'afSettingsExportRemote');
+  if(!e.isTrusted||control.disabled||busy||!enabled||!observed||!loaded||!sameSession(bound,current()))return;
+  const identity=current(),head=loaded,view=previous,n=epoch;
+  if(historical&&(!view||view.headRevision!==head.revision))return;
+  try{
+   const values=api.values(historical?view.profile.values:head.values);
+   const raw=JSON.stringify({schema:1,values},null,2);
+   if(n!==epoch||!sameSession(identity,current())||!sameSession(bound,current())||loaded!==head||!observed||(historical&&previous!==view))return;
+   download(raw,historical?'pokerogue-af-settings-previous-v1.json':'pokerogue-af-settings-server-v1.json');
+   note('조회한 설정 JSON 백업 · 편집 및 서버 설정 변경 없음');
+  }catch{note('설정 백업 실패 · 기존 설정 유지');}
+ }
+ $('afSettingsExportRemote').onclick=e=>exportSnapshot(e,false);
+ $('afSettingsExportPrevious').onclick=e=>exportSnapshot(e,true);
  $('afSettingsLoadRemote').onclick=e=>{
   if(!e.isTrusted||$('afSettingsLoadRemote').disabled||busy||!loaded||!sameSession(bound,current()))return;
   if(editor.value.trim()&&!win.confirm('편집창의 현재 설정을 서버 설정으로 교체할까요? AF 실제 설정에는 적용하지 않습니다.'))return;
