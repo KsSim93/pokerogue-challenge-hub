@@ -108,26 +108,30 @@ function baselineStore({storage,readContext,now=Date.now}={}){
  }
  return Object.freeze({read,plan,remember});
 }
-function create({db,auth,sdk,idFactory=()=>crypto.randomUUID()}={}){
+function create({db,auth,sdk,session=null,idFactory=()=>crypto.randomUUID()}={}){
  check(db&&auth&&['doc','getDocFromServer','runTransaction','serverTimestamp'].every(k=>typeof sdk?.[k]==='function')&&typeof idFactory==='function','CONFIG');
+ check(session===null||typeof session==='function','CONFIG');
+ // Real SDK instances require a project/epoch/session guard; pure legacy mocks can omit it.
+ check(!db.app?.options?.projectId||typeof session==='function','SESSION_REQUIRED');
  let busy=false;
  const uid=()=>{const u=auth.currentUser?.uid;check(typeof u==='string'&&u.length>0&&u.length<=128&&!u.includes('/'),'AUTH');return u;};
- const assertUser=u=>check(uid()===u,'ACCOUNT_CHANGED');
- const ref=u=>sdk.doc(db,'users',u,'afSettings','profile');
- const previousRef=u=>sdk.doc(db,'users',u,'afSettings','previous');
- async function readProfile(u,r){
-   assertUser(u);const snap=await sdk.getDocFromServer(r);assertUser(u);
+ const context=()=>{const u=uid();if(!session)return {uid:u,epoch:null,projectId:null};const x=session();check(x?.uid===u&&Number.isSafeInteger(x.epoch)&&x.epoch>=0&&typeof x.projectId==='string'&&x.projectId===db.app?.options?.projectId,'SESSION_CHANGED');return {uid:u,epoch:x.epoch,projectId:x.projectId};};
+ const guard=c=>{check(uid()===c.uid,'ACCOUNT_CHANGED');check(same(c,context()),'SESSION_CHANGED');};
+ const ref=c=>{guard(c);return sdk.doc(db,'users',c.uid,'afSettings','profile');};
+ const previousRef=c=>{guard(c);return sdk.doc(db,'users',c.uid,'afSettings','previous');};
+ async function readProfile(c,r){
+   guard(c);const snap=await sdk.getDocFromServer(r);guard(c);
    check(snap.metadata?.fromCache===false&&snap.metadata?.hasPendingWrites===false,'OFFLINE');
    return snap.exists()?decodeRemote(snap.data()):null;
  }
- async function read(){const u=uid();return readProfile(u,ref(u));}
+ async function read(){const c=context();return readProfile(c,ref(c));}
  // One historical server snapshot, never an execution or write grant.
  // Re-read the head so a concurrent revision change cannot produce a mismatched pair.
  async function readPrevious({expectedRevision}={}){
    check(uuid(expectedRevision),'REVISION');
-   const u=uid(),head=await readProfile(u,ref(u));
+   const c=context(),head=await readProfile(c,ref(c));
    check(head?.revision===expectedRevision,'CONFLICT');
-   const old=await readProfile(u,previousRef(u)),again=await readProfile(u,ref(u));
+   const old=await readProfile(c,previousRef(c)),again=await readProfile(c,ref(c));
    check(again?.revision===head.revision&&again.parentRevision===head.parentRevision&&again.updatedAt===head.updatedAt&&same(again.values,head.values),'CONFLICT');
    if(!head.parentRevision){check(old===null,'HISTORY_MISMATCH');return null;}
    // Profiles written before history support may have no previous snapshot.
@@ -139,22 +143,23 @@ function create({db,auth,sdk,idFactory=()=>crypto.randomUUID()}={}){
  // sparse fields. A missing local profile cannot trigger an upload.
  async function save({expectedRevision,selected,confirmed=false}={}){
    check(confirmed===true&&!busy&&(expectedRevision===null||uuid(expectedRevision)),'CONFIRM');
-   const patch=values(selected),u=uid(),r=ref(u),revision=idFactory();
+   const patch=values(selected),c=context(),r=ref(c),revision=idFactory();
    check(uuid(revision)&&revision!==expectedRevision,'REVISION');busy=true;
    try{
      const result=await sdk.runTransaction(db,async tx=>{
-       assertUser(u);const snap=await tx.get(r);assertUser(u);
+       guard(c);const snap=await tx.get(r);guard(c);
+       check(snap.metadata?.fromCache===false&&snap.metadata?.hasPendingWrites===false,'OFFLINE');
        const old=snap.exists()?decodeRemote(snap.data()):null;
        check((old?.revision??null)===expectedRevision,'CONFLICT');
        const merged={...old?.values,...patch};values(merged);
        if(old&&same(old.values,merged))return {state:'unchanged',revision:old.revision};
-       if(old)tx.set(previousRef(u),snap.data());
-       tx.set(r,{format,schema:1,revision,parentRevision:expectedRevision,values:merged,updatedAt:sdk.serverTimestamp()});
+       if(old)tx.set(previousRef(c),snap.data());
+       guard(c);tx.set(r,{format,schema:1,revision,parentRevision:expectedRevision,values:merged,updatedAt:sdk.serverTimestamp()});guard(c);
        return {state:'written',revision};
      });
-     assertUser(u);
-     const actual=await readProfile(u,r);
-     assertUser(u);
+     guard(c);
+     const actual=await readProfile(c,r);
+     guard(c);
      check(actual?.revision===result.revision&&Object.keys(patch).every(k=>actual.values[k]===patch[k]),'WRITE_UNCERTAIN');
      return Object.freeze({state:result.state,profile:actual});
    }finally{busy=false;}
