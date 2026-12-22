@@ -4,7 +4,7 @@
   const status=message=>{$('afPrefStatus').textContent=message;};
   const labels={interval:'간격(ms)',hours:'시간(h)',maxWave:'중지 층수',heal:'HP·PP 회복',revive:'부활',autoSwitch:'전략 교체',collect:'자동 포획',natureMode:'성격 수집',protectRare:'희귀 보호',rotate:'완료 파티원 교체',mystery:'미스터리',biomeMode:'바이옴'};
   const fmt=x=>x===null?'없음':typeof x==='boolean'?(x?'켜짐':'꺼짐'):String(x);
-  let local,pending=null,generation=0,busy=false,observed=0,observedToken=null,available=false;
+  let local,pending=null,generation=0,busy=false,observed=0,observedToken=null,available=false,directUntil=0;
   const trusted=e=>e?.isTrusted===true;
   function reset(){pending=null;$('afPrefConsent').checked=false;$('afPrefSave').disabled=true;$('afPrefDiff').textContent='';}
   function render(){
@@ -29,6 +29,10 @@
     try{if(f.size>8192)throw Object.assign(Error('SIZE'),{code:'SIZE'});const raw=await f.text();if(token===generation)inspect(raw);}catch(e){if(token===generation)showError(e);}finally{if(token===generation)$('afPrefFile').value='';}
   };
   $('afPrefParse').onclick=e=>{if(!trusted(e)||busy)return;generation++;inspect($('afPrefPaste').value);$('afPrefPaste').value='';};
+  $('afPrefReceiveOn').addEventListener('click',e=>{if(trusted(e))directUntil=Date.now()+120000;});
+  $('afPrefReceiveOff').addEventListener('click',e=>{if(trusted(e))directUntil=0;});
+  $('afPrefDiscard').onclick=e=>{if(!trusted(e)||busy)return;generation++;reset();status('미리보기 취소 · 백업 유지');};
+  document.addEventListener('pokerogue-hub:af-settings:preview:v1',e=>{if(!directUntil||Date.now()>=directUntil)return;directUntil=0;if(busy||pending?.changed){status('미확인 설정이 있어 수신하지 않음 · 미리보기 저장 또는 취소 후 다시 전송하세요');return;}generation++;inspect(e.detail);});
   $('afPrefConsent').onchange=eligibility;
   $('afPrefSave').onclick=async e=>{
     if(!trusted(e)||$('afPrefSave').disabled||busy||!pending)return;
@@ -48,5 +52,5 @@
     catch(e){showError(e);}finally{busy=false;try{render();}catch(e){available=false;showError(e);}}
   };
   window.addEventListener('storage',e=>{if(e.key!==api.KEY&&e.key!==null)return;generation++;reset();try{render();status('다른 탭에서 백업 변경 · 가져오기 대기 취소');}catch(e){available=false;showError(e);}});
-  window.addEventListener('pagehide',()=>{generation++;reset();});
+  window.addEventListener('pagehide',()=>{generation++;directUntil=0;reset();});
 })();
