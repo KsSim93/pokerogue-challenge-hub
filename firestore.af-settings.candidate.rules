@@ -1,0 +1,109 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/records/main {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['payload','updatedAt'])
+        && request.resource.data.keys().hasAll(['payload','updatedAt'])
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 500000
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Read-only monitoring candidate; independent of all execution/settings gates.
+    match /users/{uid}/afMonitor/latest {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function n(x, hi) { return x is int && x >= 0 && x <= hi; }
+      function opt(x, hi) { return x == null || n(x, hi); }
+      function goal(x) { return x is int && x >= 0 && x <= 3; }
+      function validGoals(g) {
+        return g is map && g.keys().hasOnly(['ability0','ability1','hidden','passive','cost','nature','candy'])
+          && g.keys().hasAll(['ability0','ability1','hidden','passive','cost','nature','candy'])
+          && goal(g.ability0) && goal(g.ability1) && goal(g.hidden) && goal(g.passive)
+          && goal(g.cost) && goal(g.nature) && goal(g.candy);
+      }
+      function valid() {
+        let d = request.resource.data;
+        let k = ['format','version','publisher','sequence','state','wave','speciesId','goals','candyHave','candyNeed','candyDelta','voucherDelta','queueRemaining','queueCompleted','lastCompletedSpeciesId','error','observedAt','updatedAt'];
+        return d.keys().hasAll(k) && d.keys().hasOnly(k)
+          && d.format == 'pokerogue.hub.af-monitor' && d.version is int && d.version == 1
+          && d.publisher is string && d.publisher.matches('[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
+          && n(d.sequence,2147483647) && d.sequence > 0
+          && d.state in ['idle','running','stopped','restarting','error']
+          && opt(d.wave,200) && opt(d.speciesId,100000) && validGoals(d.goals)
+          && opt(d.candyHave,100000000) && opt(d.candyNeed,100000000)
+          && (d.candyDelta == null || (d.candyDelta is int && d.candyDelta >= -100000000 && d.candyDelta <= 100000000))
+          && (d.voucherDelta == null || (d.voucherDelta is int && d.voucherDelta >= -100000000 && d.voucherDelta <= 100000000))
+          && opt(d.queueRemaining,50) && opt(d.queueCompleted,100000000) && opt(d.lastCompletedSpeciesId,100000)
+          && d.error in ['none','engine','safety','connection','unknown']
+          && d.observedAt is timestamp && d.observedAt >= request.time - duration.value(60,'s')
+          && d.observedAt <= request.time + duration.value(5,'s')
+          && d.updatedAt == request.time;
+      }
+      allow get: if owner();
+      allow create: if owner() && valid();
+      allow update: if owner() && valid() &&
+        ((request.resource.data.publisher == resource.data.publisher
+          && request.resource.data.sequence > resource.data.sequence
+          && request.resource.data.observedAt >= resource.data.observedAt)
+        || (request.resource.data.publisher != resource.data.publisher
+          && resource.data.updatedAt <= request.time - duration.value(90,'s')));
+      allow delete: if owner();
+      // No list, other document IDs, commands, tokens, logs, saves, or settings.
+    }
+    // P3 candidate only: complete/sparse allowlisted settings, not game saves.
+    match /users/{uid}/afSettings/{docId} {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function rev(x) {
+        return x is string && x.matches('[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}');
+      }
+      function optBool(v,k) { return !(k in v) || v[k] is bool; }
+      function optNumber(v,k,lo,hi) { return !(k in v) || (v[k] is number && v[k] >= lo && v[k] <= hi); }
+      function validValues(v) {
+        return v is map && v.size() > 0
+          && v.keys().hasOnly(['interval','hours','maxWave','heal','revive','autoSwitch','collect','natureMode','protectRare','rotate','mystery','biomeMode'])
+          && optNumber(v,'interval',300,5000) && optNumber(v,'hours',1,24)
+          && (!('maxWave' in v) || (v.maxWave is int && v.maxWave >= 1 && v.maxWave <= 199))
+          && optBool(v,'heal') && optBool(v,'revive') && optBool(v,'autoSwitch')
+          && optBool(v,'collect') && optBool(v,'protectRare') && optBool(v,'rotate') && optBool(v,'mystery')
+          && (!('natureMode' in v) || v.natureMode in ['fit','major','all','off'])
+          && (!('biomeMode' in v) || v.biomeMode in ['balanced','survival','collection','training','random','first']);
+      }
+      function valid(d) {
+        let keys = ['format','schema','revision','parentRevision','values','updatedAt'];
+        return d.keys().hasAll(keys) && d.keys().hasOnly(keys)
+          && d.format == 'pokerogue.hub.af-settings' && d.schema is int && d.schema == 1
+          && rev(d.revision) && (d.parentRevision == null || (rev(d.parentRevision) && d.parentRevision != d.revision))
+          && validValues(d.values) && d.updatedAt is timestamp;
+      }
+      function headBefore() { return get(/databases/$(database)/documents/users/$(uid)/afSettings/profile).data; }
+      function headAfter() { return getAfter(/databases/$(database)/documents/users/$(uid)/afSettings/profile).data; }
+      function previousAfter() { return getAfter(/databases/$(database)/documents/users/$(uid)/afSettings/previous).data; }
+      function newHead() {
+        return valid(request.resource.data) && request.resource.data.updatedAt == request.time;
+      }
+      function exactPrevious() {
+        let old = headBefore();
+        let next = headAfter();
+        return valid(request.resource.data) && request.resource.data == old
+          && valid(next) && next.parentRevision == old.revision && next.revision != old.revision
+          && next.updatedAt == request.time;
+      }
+      allow get: if owner() && docId in ['profile','previous'];
+      allow create: if owner() && (
+        (docId == 'profile' && newHead() && request.resource.data.parentRevision == null
+          && !exists(/databases/$(database)/documents/users/$(uid)/afSettings/previous))
+        || (docId == 'previous' && exactPrevious()));
+      allow update: if owner() && (
+        (docId == 'profile' && newHead()
+          && request.resource.data.parentRevision == resource.data.revision
+          && request.resource.data.revision != resource.data.revision
+          && request.resource.data.values.keys().hasAll(resource.data.values.keys())
+          && request.resource.data.values != resource.data.values
+          && previousAfter() == resource.data)
+        || (docId == 'previous' && exactPrevious()));
+      // No list, delete, other document IDs, credentials, commands, or game saves.
+    }
+  }
+}
